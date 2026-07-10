@@ -4,8 +4,9 @@ import React, { useState, useEffect } from 'react';
 import { useAuth } from '@/context/AuthContext';
 import { api } from '@/services/api';
 import { 
-  Dumbbell, LogOut, Users, Clock, CreditCard, Plus, Search, Check, X, Calendar, DollarSign
+  Dumbbell, LogOut, Users, Clock, CreditCard, Plus, Search, Check, X, Calendar, DollarSign, User as UserIcon
 } from 'lucide-react';
+import { motion } from 'framer-motion';
 
 interface MemberDto {
   id: string;
@@ -35,7 +36,7 @@ interface PaymentDto {
 
 export default function AdminDashboard() {
   const { user, logout } = useAuth();
-  const [activeTab, setActiveTab] = useState<'members' | 'attendance' | 'payments'>('members');
+  const [activeTab, setActiveTab] = useState<'members' | 'attendance' | 'payments' | 'profile'>('members');
 
   // Lists & States
   const [members, setMembers] = useState<MemberDto[]>([]);
@@ -274,8 +275,14 @@ export default function AdminDashboard() {
         </div>
 
         {/* Tab Navigation Menu */}
-        <div style={{ display: 'flex', gap: '0.5rem', borderBottom: '1px solid var(--border-color)', paddingBottom: '0.1rem' }}>
-          {(['members', 'attendance', 'payments'] as const).map((tab) => (
+        <div style={{ 
+          display: 'flex', 
+          gap: '0.5rem', 
+          borderBottom: '1px solid var(--border-color)', 
+          paddingBottom: '0.1rem',
+          overflowX: 'auto'
+        }}>
+          {(['members', 'attendance', 'payments', 'profile'] as const).map((tab) => (
             <button
               key={tab}
               onClick={() => setActiveTab(tab)}
@@ -289,7 +296,8 @@ export default function AdminDashboard() {
                 fontWeight: 600,
                 cursor: 'pointer',
                 transition: 'var(--transition)',
-                textTransform: 'capitalize'
+                textTransform: 'capitalize',
+                whiteSpace: 'nowrap'
               }}
             >
               {tab}
@@ -545,6 +553,66 @@ export default function AdminDashboard() {
               </div>
             )}
           </div>
+        )}
+
+        {activeTab === 'profile' && (
+          <motion.div
+            initial={{ opacity: 0, y: 10 }}
+            animate={{ opacity: 1, y: 0 }}
+            className="card-glass"
+            style={{
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '2.5rem',
+              maxWidth: '650px',
+              margin: '0 auto',
+              width: '100%',
+              padding: '2.5rem 2rem'
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: '1.5rem' }}>
+              <div style={{
+                background: 'var(--accent)',
+                borderRadius: '50%',
+                padding: '1.25rem',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                boxShadow: '0 0 20px var(--accent-muted)',
+                border: '2px solid rgba(255, 255, 255, 0.1)'
+              }}>
+                <UserIcon size={36} style={{ color: '#000000' }} />
+              </div>
+              <div>
+                <h3 style={{ fontSize: '1.5rem', fontWeight: 700 }}>{user?.firstName} {user?.lastName}</h3>
+                <span className="badge-active" style={{ fontSize: '0.75rem', marginTop: '0.4rem', display: 'inline-block' }}>
+                  Gym Administrator
+                </span>
+              </div>
+            </div>
+
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem', borderTop: '1px solid var(--border-color)', paddingTop: '1.5rem' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '1px solid rgba(255,255,255,0.03)', paddingBottom: '0.75rem' }}>
+                <span style={{ color: 'var(--text-secondary)', fontSize: '0.9rem' }}>Email Address</span>
+                <strong style={{ fontSize: '0.95rem' }}>{user?.email}</strong>
+              </div>
+
+              <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '1px solid rgba(255,255,255,0.03)', paddingBottom: '0.75rem' }}>
+                <span style={{ color: 'var(--text-secondary)', fontSize: '0.9rem' }}>User Role</span>
+                <strong style={{ fontSize: '0.95rem', color: 'var(--accent)' }}>{user?.roles.join(', ')}</strong>
+              </div>
+
+              <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '1px solid rgba(255,255,255,0.03)', paddingBottom: '0.75rem' }}>
+                <span style={{ color: 'var(--text-secondary)', fontSize: '0.9rem' }}>Gym Tenant ID</span>
+                <span style={{ fontSize: '0.8rem', fontFamily: 'monospace', color: 'var(--accent)' }}>{user?.tenantId}</span>
+              </div>
+
+              <div style={{ display: 'flex', justifyContent: 'space-between', paddingBottom: '0.75rem' }}>
+                <span style={{ color: 'var(--text-secondary)', fontSize: '0.9rem' }}>System User ID</span>
+                <span style={{ fontSize: '0.8rem', fontFamily: 'monospace', color: 'var(--text-secondary)' }}>{user?.id}</span>
+              </div>
+            </div>
+          </motion.div>
         )}
       </main>
     </div>

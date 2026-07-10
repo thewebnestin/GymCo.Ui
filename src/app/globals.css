@@ -212,3 +212,75 @@ html.lenis {
 .lenis.lenis-scrolling iframe {
   pointer-events: none;
 }
+
+/* Responsive Grid & Layout Utilities */
+.dashboard-grid {
+  display: grid;
+  grid-template-columns: 1.3fr 1fr;
+  gap: 2rem;
+  align-items: stretch;
+}
+
+.dashboard-split-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 2.5rem;
+  align-items: start;
+}
+
+.desktop-nav {
+  display: flex;
+  align-items: center;
+  gap: 2rem;
+}
+
+.mobile-menu-btn {
+  display: none;
+}
+
+/* Mobile Media Queries */
+@media (max-width: 768px) {
+  .dashboard-grid {
+    grid-template-columns: 1fr !important;
+  }
+  
+  .dashboard-split-grid {
+    grid-template-columns: 1fr !important;
+  }
+
+  .section-container {
+    padding: 3.5rem 1rem !important;
+  }
+
+  h1 {
+    font-size: 2.25rem !important;
+    line-height: 1.2 !important;
+  }
+
+  h2 {
+    font-size: 1.6rem !important;
+  }
+
+  .desktop-nav {
+    display: none !important;
+  }
+
+  .mobile-menu-btn {
+    display: flex !important;
+    background: transparent;
+    border: none;
+    color: #FFFFFF;
+    cursor: pointer;
+    z-index: 110;
+  }
+
+  /* Responsive cards list styling */
+  table {
+    font-size: 0.8rem !important;
+  }
+  
+  td, th {
+    padding: 0.6rem !important;
+  }
+}
+
