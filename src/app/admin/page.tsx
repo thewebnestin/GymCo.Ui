@@ -54,6 +54,7 @@ export default function AdminDashboard() {
   const [lastName, setLastName] = useState('');
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
+  const [password, setPassword] = useState('');
   
   // Check-In Form State
   const [showCheckInForm, setShowCheckInForm] = useState(false);
@@ -102,13 +103,15 @@ export default function AdminDashboard() {
         email,
         phoneNumber: phone,
         dateOfBirth: '2000-01-01T00:00:00Z',
-        joinedDate: new Date().toISOString()
+        joinedDate: new Date().toISOString(),
+        password
       });
       // Reset & Reload
       setFirstName('');
       setLastName('');
       setEmail('');
       setPhone('');
+      setPassword('');
       setShowMemberForm(false);
       fetchData();
     } catch (err: any) {
@@ -313,6 +316,7 @@ export default function AdminDashboard() {
               <input type="text" placeholder="Last Name" required className="input-premium" value={lastName} onChange={e => setLastName(e.target.value)} />
               <input type="email" placeholder="Email Address" required className="input-premium" value={email} onChange={e => setEmail(e.target.value)} />
               <input type="text" placeholder="Phone Number" required className="input-premium" value={phone} onChange={e => setPhone(e.target.value)} />
+              <input type="password" placeholder="User Password (for Member login)" required className="input-premium" value={password} onChange={e => setPassword(e.target.value)} style={{ gridColumn: 'span 2' }} />
               <div style={{ gridColumn: 'span 2', display: 'flex', justifyContent: 'flex-end', gap: '0.75rem' }}>
                 <button type="button" className="btn-secondary" onClick={() => setShowMemberForm(false)}>Cancel</button>
                 <button type="submit" className="btn-primary">Register Member</button>
