@@ -14,16 +14,19 @@ interface MemberDto {
   lastName: string;
   email: string;
   phoneNumber: string;
-  membershipStatus: string;
+  status: string;
   joinedDate: string;
+  dateOfBirth: string;
+  height: number;
+  weight: number;
 }
 
 interface AttendanceDto {
   id: string;
   memberId: string;
-  memberFullName: string;
-  checkInTime: string;
-  checkOutTime: string | null;
+  memberName: string;
+  checkedInAt: string;
+  checkedOutAt: string | null;
 }
 
 interface PaymentDto {
@@ -56,6 +59,9 @@ export default function AdminDashboard() {
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
   const [password, setPassword] = useState('');
+  const [dob, setDob] = useState('2000-01-01');
+  const [height, setHeight] = useState('');
+  const [weight, setWeight] = useState('');
   
   // Check-In Form State
   const [showCheckInForm, setShowCheckInForm] = useState(false);
@@ -67,33 +73,74 @@ export default function AdminDashboard() {
   const [paymentAmount, setPaymentAmount] = useState('');
   const [paymentNotes, setPaymentNotes] = useState('');
 
-  // 1. Fetch data depending on active tab
+  // Calculate Age utility
+  const calculateAge = (dobString: string) => {
+    if (!dobString) return 0;
+    const today = new Date();
+    const birthDate = new Date(dobString);
+    let age = today.getFullYear() - birthDate.getFullYear();
+    const m = today.getMonth() - birthDate.getMonth();
+    if (m < 0 || (m === 0 && today.getDate() < birthDate.getDate())) {
+      age--;
+    }
+    return age;
+  };
+
+  // Calculate BMI utility
+  const calculateBmi = (wVal = weight, hVal = height) => {
+    const w = parseFloat(wVal);
+    const h = parseFloat(hVal);
+    if (!w || !h) return null;
+    const bmiVal = w / ((h / 100) * (h / 100));
+    return bmiVal.toFixed(1);
+  };
+
+  const getBmiCategory = (bmi: number) => {
+    if (bmi < 18.5) return 'Underweight';
+    if (bmi < 25) return 'Normal';
+    if (bmi < 30) return 'Overweight';
+    return 'Obese';
+  };
+
+  // Fetch data depending on active tab
   const fetchData = async () => {
     setIsLoading(true);
     setErrorMsg('');
     try {
       if (activeTab === 'members') {
-        const res = await api.get('/api/Members');
-        setMembers(res.data.data.items || []);
+        const response = await api.get('/api/Members');
+        setMembers(response.data.data.items || []);
       } else if (activeTab === 'attendance') {
-        const res = await api.get('/api/Attendance');
-        setAttendance(res.data.data.items || []);
+        const response = await api.get('/api/Attendance');
+        setAttendance(response.data.data.items || []);
       } else if (activeTab === 'payments') {
-        const res = await api.get('/api/Payments');
-        setPayments(res.data.data.items || []);
+        const response = await api.get('/api/Payments');
+        setPayments(response.data.data.items || []);
       }
     } catch (err: any) {
-      setErrorMsg(err.response?.data?.message || 'Error communicating with API.');
+      setErrorMsg(err.response?.data?.message || 'Failed to fetch dashboard data.');
     } finally {
       setIsLoading(false);
     }
   };
 
   useEffect(() => {
-    fetchData();
-  }, [activeTab]);
+    if (user) {
+      fetchData();
+    }
+  }, [activeTab, user]);
 
-  // 2. Action: Register Member
+  // Load members list once for check-in / payment selection helpers
+  const [allMembersCache, setAllMembersCache] = useState<MemberDto[]>([]);
+  useEffect(() => {
+    if (user) {
+      api.get('/api/Members').then(res => {
+        setAllMembersCache(res.data.data.items || []);
+      }).catch(() => {});
+    }
+  }, [user, activeTab]);
+
+  // 2. Action: Create Gym Member
   const handleCreateMember = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg('');
@@ -103,16 +150,22 @@ export default function AdminDashboard() {
         lastName,
         email,
         phoneNumber: phone,
-        dateOfBirth: '2000-01-01T00:00:00Z',
+        dateOfBirth: new Date(dob).toISOString(),
         joinedDate: new Date().toISOString(),
+        height: parseFloat(height) || 0,
+        weight: parseFloat(weight) || 0,
         password
       });
+      
       // Reset & Reload
       setFirstName('');
       setLastName('');
       setEmail('');
       setPhone('');
       setPassword('');
+      setHeight('');
+      setWeight('');
+      setDob('2000-01-01');
       setShowMemberForm(false);
       fetchData();
     } catch (err: any) {
@@ -126,8 +179,7 @@ export default function AdminDashboard() {
     setErrorMsg('');
     try {
       await api.post('/api/Attendance/checkin', {
-        memberId: checkInMemberId,
-        checkInTime: new Date().toISOString()
+        memberId: checkInMemberId
       });
       setCheckInMemberId('');
       setShowCheckInForm(false);
@@ -149,15 +201,21 @@ export default function AdminDashboard() {
   };
 
   // 5. Action: Log Payment
-  const handleCreatePayment = async (e: React.FormEvent) => {
+  const handleLogPayment = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg('');
+    const targetMember = allMembersCache.find(m => m.id === paymentMemberId);
+    if (!targetMember) {
+      setErrorMsg('Invalid member selected.');
+      return;
+    }
+
     try {
       await api.post('/api/Payments', {
         memberId: paymentMemberId,
+        memberFullName: `${targetMember.firstName} ${targetMember.lastName}`,
         amount: parseFloat(paymentAmount),
         paymentDate: new Date().toISOString(),
-        paymentMethodId: '00000000-0000-0000-0000-000000000000', // Default / empty GUID
         notes: paymentNotes
       });
       setPaymentMemberId('');
@@ -166,15 +224,19 @@ export default function AdminDashboard() {
       setShowPaymentForm(false);
       fetchData();
     } catch (err: any) {
-      setErrorMsg(err.response?.data?.message || 'Failed to log payment.');
+      setErrorMsg(err.response?.data?.message || 'Failed to process payment.');
     }
   };
 
-  // Filtered members list for searching
-  const filteredMembers = members.filter(m => 
-    `${m.firstName} ${m.lastName}`.toLowerCase().includes(searchQuery.toLowerCase()) ||
-    m.email.toLowerCase().includes(searchQuery.toLowerCase())
-  );
+  // Filter members on search query
+  const filteredMembers = members.filter(m => {
+    const term = searchQuery.toLowerCase();
+    return (
+      m.firstName.toLowerCase().includes(term) ||
+      m.lastName.toLowerCase().includes(term) ||
+      m.email.toLowerCase().includes(term)
+    );
+  });
 
   return (
     <div style={{
@@ -184,7 +246,7 @@ export default function AdminDashboard() {
       display: 'flex',
       flexDirection: 'column'
     }}>
-      {/* Admin Dashboard Header */}
+      {/* Header Bar */}
       <header style={{
         background: 'var(--bg-secondary)',
         borderBottom: '1px solid var(--border-color)',
@@ -201,13 +263,13 @@ export default function AdminDashboard() {
             <Dumbbell size={18} style={{ color: '#000000' }} />
           </div>
           <span style={{ fontWeight: 700, fontSize: '1.2rem', letterSpacing: '-0.04em' }}>
-            GymCo <span style={{ color: 'var(--accent)', fontSize: '0.8rem', fontWeight: 600, textTransform: 'uppercase', border: '1px solid var(--accent-border)', padding: '0.15rem 0.4rem', borderRadius: '4px', marginLeft: '0.5rem' }}>Management</span>
+            Gym<span style={{ color: 'var(--accent)' }}>Co</span> Admin
           </span>
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: '1.5rem' }}>
-          <span style={{ fontSize: '0.9rem', color: 'var(--text-secondary)' }}>
-            Welcome back, <strong style={{ color: '#FFFFFF' }}>{user?.firstName}</strong>
+          <span style={{ fontSize: '0.9rem', color: 'var(--text-secondary)' }} className="desktop-nav">
+            Logged in: <strong style={{ color: '#FFFFFF' }}>{user?.firstName}</strong> ({user?.roles.join(', ')})
           </span>
           <button 
             onClick={logout} 
@@ -232,47 +294,47 @@ export default function AdminDashboard() {
         </div>
       </header>
 
-      {/* Main Dashboard Workspace */}
-      <main className="section-container" style={{ flexGrow: 1, padding: '3.5rem 2.5rem', display: 'flex', flexDirection: 'column', gap: '2.5rem' }}>
+      {/* Main Container */}
+      <main className="section-container" style={{ flexGrow: 1, padding: '2.5rem 1.5rem', display: 'flex', flexDirection: 'column', gap: '2.5rem' }}>
         
-        {/* Statistics Widgets */}
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '1.5rem' }}>
-          <div className="card-glass" style={{ display: 'flex', alignItems: 'center', gap: '1.25rem' }}>
-            <div style={{ background: 'var(--accent-muted)', padding: '0.75rem', borderRadius: '10px', display: 'flex', border: '1px solid var(--accent-border)' }}>
-              <Users size={24} style={{ color: 'var(--accent)' }} />
+        {/* Dashboard Stat Cards */}
+        {activeTab !== 'profile' && (
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '1.5rem' }}>
+            <div className="card-glass" style={{ display: 'flex', alignItems: 'center', gap: '1.25rem' }}>
+              <div style={{ background: 'rgba(235, 245, 91, 0.1)', padding: '0.75rem', borderRadius: '10px', display: 'flex', border: '1px solid rgba(235, 245, 91, 0.2)' }}>
+                <Users size={24} style={{ color: 'var(--accent)' }} />
+              </div>
+              <div>
+                <span style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', textTransform: 'uppercase', fontWeight: 600 }}>Total Members</span>
+                <h3 style={{ fontSize: '1.75rem', fontWeight: 800, marginTop: '0.25rem' }}>{allMembersCache.length}</h3>
+              </div>
             </div>
-            <div>
-              <span style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', textTransform: 'uppercase', fontWeight: 600 }}>Active Members</span>
-              <h3 style={{ fontSize: '1.75rem', fontWeight: 800, marginTop: '0.25rem' }}>
-                {members.filter(m => m.membershipStatus === 'Active').length}
-              </h3>
-            </div>
-          </div>
 
-          <div className="card-glass" style={{ display: 'flex', alignItems: 'center', gap: '1.25rem' }}>
-            <div style={{ background: 'rgba(48, 209, 88, 0.1)', padding: '0.75rem', borderRadius: '10px', display: 'flex', border: '1px solid rgba(48, 209, 88, 0.2)' }}>
-              <Clock size={24} style={{ color: 'var(--success)' }} />
+            <div className="card-glass" style={{ display: 'flex', alignItems: 'center', gap: '1.25rem' }}>
+              <div style={{ background: 'rgba(48, 209, 88, 0.1)', padding: '0.75rem', borderRadius: '10px', display: 'flex', border: '1px solid rgba(48, 209, 88, 0.2)' }}>
+                <Clock size={24} style={{ color: 'var(--success)' }} />
+              </div>
+              <div>
+                <span style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', textTransform: 'uppercase', fontWeight: 600 }}>Current Sessions</span>
+                <h3 style={{ fontSize: '1.75rem', fontWeight: 800, marginTop: '0.25rem' }}>
+                  {attendance.filter(a => !a.checkedOutAt).length}
+                </h3>
+              </div>
             </div>
-            <div>
-              <span style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', textTransform: 'uppercase', fontWeight: 600 }}>Current Sessions</span>
-              <h3 style={{ fontSize: '1.75rem', fontWeight: 800, marginTop: '0.25rem' }}>
-                {attendance.filter(a => !a.checkOutTime).length}
-              </h3>
-            </div>
-          </div>
 
-          <div className="card-glass" style={{ display: 'flex', alignItems: 'center', gap: '1.25rem' }}>
-            <div style={{ background: 'rgba(255, 159, 10, 0.1)', padding: '0.75rem', borderRadius: '10px', display: 'flex', border: '1px solid rgba(255, 159, 10, 0.2)' }}>
-              <CreditCard size={24} style={{ color: 'var(--warning)' }} />
-            </div>
-            <div>
-              <span style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', textTransform: 'uppercase', fontWeight: 600 }}>Total Revenue Logged</span>
-              <h3 style={{ fontSize: '1.75rem', fontWeight: 800, marginTop: '0.25rem' }}>
-                ${payments.reduce((acc, curr) => acc + curr.amount, 0).toFixed(2)}
-              </h3>
+            <div className="card-glass" style={{ display: 'flex', alignItems: 'center', gap: '1.25rem' }}>
+              <div style={{ background: 'rgba(255, 159, 10, 0.1)', padding: '0.75rem', borderRadius: '10px', display: 'flex', border: '1px solid rgba(255, 159, 10, 0.2)' }}>
+                <CreditCard size={24} style={{ color: 'var(--warning)' }} />
+              </div>
+              <div>
+                <span style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', textTransform: 'uppercase', fontWeight: 600 }}>Total Revenue Logged</span>
+                <h3 style={{ fontSize: '1.75rem', fontWeight: 800, marginTop: '0.25rem' }}>
+                  ${payments.reduce((acc, curr) => acc + curr.amount, 0).toFixed(2)}
+                </h3>
+              </div>
             </div>
           </div>
-        </div>
+        )}
 
         {/* Tab Navigation Menu */}
         <div style={{ 
@@ -312,7 +374,7 @@ export default function AdminDashboard() {
           </div>
         )}
 
-        {/* Dynamic Action Forms Panels */}
+        {/* Action Panels */}
         {showMemberForm && (
           <div className="card-glass" style={{ border: '1px solid var(--accent-border)' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.5rem' }}>
@@ -324,7 +386,26 @@ export default function AdminDashboard() {
               <input type="text" placeholder="Last Name" required className="input-premium" value={lastName} onChange={e => setLastName(e.target.value)} />
               <input type="email" placeholder="Email Address" required className="input-premium" value={email} onChange={e => setEmail(e.target.value)} />
               <input type="text" placeholder="Phone Number" required className="input-premium" value={phone} onChange={e => setPhone(e.target.value)} />
+              
+              {/* DOB Picker */}
+              <div style={{ gridColumn: 'span 2', display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
+                <label style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>Date of Birth (DOB) - Age: {calculateAge(dob)} years old</label>
+                <input type="date" required className="input-premium" value={dob} onChange={e => setDob(e.target.value)} />
+              </div>
+
+              {/* Height & Weight BMI inputs */}
+              <input type="number" step="0.1" placeholder="Height (cm)" required className="input-premium" value={height} onChange={e => setHeight(e.target.value)} />
+              <input type="number" step="0.1" placeholder="Weight (kg)" required className="input-premium" value={weight} onChange={e => setWeight(e.target.value)} />
+
+              {/* BMI Output */}
+              {height && weight && calculateBmi() && (
+                <div style={{ gridColumn: 'span 2', background: 'rgba(235, 245, 91, 0.05)', border: '1px solid rgba(235, 245, 91, 0.2)', padding: '0.75rem', borderRadius: '8px', fontSize: '0.85rem' }}>
+                  Calculated Body Mass Index (BMI): <strong style={{ color: 'var(--accent)' }}>{calculateBmi()}</strong> ({getBmiCategory(parseFloat(calculateBmi() || '0'))})
+                </div>
+              )}
+
               <input type="password" placeholder="User Password (for Member login)" required className="input-premium" value={password} onChange={e => setPassword(e.target.value)} style={{ gridColumn: 'span 2' }} />
+              
               <div style={{ gridColumn: 'span 2', display: 'flex', justifyContent: 'flex-end', gap: '0.75rem' }}>
                 <button type="button" className="btn-secondary" onClick={() => setShowMemberForm(false)}>Cancel</button>
                 <button type="submit" className="btn-primary">Register Member</button>
@@ -336,24 +417,20 @@ export default function AdminDashboard() {
         {showCheckInForm && (
           <div className="card-glass" style={{ border: '1px solid var(--accent-border)' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.5rem' }}>
-              <h3 style={{ fontSize: '1.15rem', fontWeight: 700 }}>Log Member Attendance Check-In</h3>
+              <h3 style={{ fontSize: '1.15rem', fontWeight: 700 }}>Scan Attendance Check-In</h3>
               <X size={18} onClick={() => setShowCheckInForm(false)} style={{ cursor: 'pointer' }} />
             </div>
-            <form onSubmit={handleCheckIn} style={{ display: 'flex', gap: '1rem', alignItems: 'center' }}>
-              <select 
-                required 
-                className="input-premium" 
-                value={checkInMemberId} 
-                onChange={e => setCheckInMemberId(e.target.value)}
-                style={{ flexGrow: 1 }}
-              >
-                <option value="">Select Member to Check In</option>
-                {members.map(m => (
+            <form onSubmit={handleCheckIn} style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
+              <select required className="input-premium" style={{ background: '#111111' }} value={checkInMemberId} onChange={e => setCheckInMemberId(e.target.value)}>
+                <option value="">-- Select Member --</option>
+                {allMembersCache.map(m => (
                   <option key={m.id} value={m.id}>{m.firstName} {m.lastName} ({m.email})</option>
                 ))}
               </select>
-              <button type="button" className="btn-secondary" onClick={() => setShowCheckInForm(false)}>Cancel</button>
-              <button type="submit" className="btn-primary">Execute Check-In</button>
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.75rem' }}>
+                <button type="button" className="btn-secondary" onClick={() => setShowCheckInForm(false)}>Cancel</button>
+                <button type="submit" className="btn-primary">Verify Scan & Check-in</button>
+              </div>
             </form>
           </div>
         )}
@@ -361,20 +438,14 @@ export default function AdminDashboard() {
         {showPaymentForm && (
           <div className="card-glass" style={{ border: '1px solid var(--accent-border)' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.5rem' }}>
-              <h3 style={{ fontSize: '1.15rem', fontWeight: 700 }}>Log New Membership Payment</h3>
+              <h3 style={{ fontSize: '1.15rem', fontWeight: 700 }}>Log Membership Payment</h3>
               <X size={18} onClick={() => setShowPaymentForm(false)} style={{ cursor: 'pointer' }} />
             </div>
-            <form onSubmit={handleCreatePayment} style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1.25rem' }}>
-              <select 
-                required 
-                className="input-premium" 
-                value={paymentMemberId} 
-                onChange={e => setPaymentMemberId(e.target.value)}
-                style={{ gridColumn: 'span 2' }}
-              >
-                <option value="">Select Member paying billing</option>
-                {members.map(m => (
-                  <option key={m.id} value={m.id}>{m.firstName} {m.lastName}</option>
+            <form onSubmit={handleLogPayment} style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '1.25rem' }}>
+              <select required className="input-premium" style={{ background: '#111111', gridColumn: 'span 2' }} value={paymentMemberId} onChange={e => setPaymentMemberId(e.target.value)}>
+                <option value="">-- Select Member --</option>
+                {allMembersCache.map(m => (
+                  <option key={m.id} value={m.id}>{m.firstName} {m.lastName} ({m.email})</option>
                 ))}
               </select>
               <input type="number" step="0.01" required placeholder="Amount ($)" className="input-premium" value={paymentAmount} onChange={e => setPaymentAmount(e.target.value)} />
@@ -420,25 +491,38 @@ export default function AdminDashboard() {
                     <tr style={{ background: 'rgba(255, 255, 255, 0.02)', borderBottom: '1px solid var(--border-color)' }}>
                       <th style={{ padding: '1rem' }}>Name</th>
                       <th style={{ padding: '1rem' }}>Email</th>
-                      <th style={{ padding: '1rem' }}>Phone</th>
+                      <th style={{ padding: '1rem' }}>Age</th>
+                      <th style={{ padding: '1rem' }}>Stats (H/W)</th>
+                      <th style={{ padding: '1rem' }}>BMI</th>
                       <th style={{ padding: '1rem' }}>Status</th>
                       <th style={{ padding: '1rem' }}>Joined Date</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {filteredMembers.map((m) => (
-                      <tr key={m.id} style={{ borderBottom: '1px solid var(--border-color)' }}>
-                        <td style={{ padding: '1rem', fontWeight: 600 }}>{m.firstName} {m.lastName}</td>
-                        <td style={{ padding: '1rem', color: 'var(--text-secondary)' }}>{m.email}</td>
-                        <td style={{ padding: '1rem', color: 'var(--text-secondary)' }}>{m.phoneNumber}</td>
-                        <td style={{ padding: '1rem' }}>
-                          <span className={m.membershipStatus === 'Active' ? 'badge-active' : 'badge-inactive'}>
-                            {m.membershipStatus}
-                          </span>
-                        </td>
-                        <td style={{ padding: '1rem', color: 'var(--text-secondary)' }}>{new Date(m.joinedDate).toLocaleDateString()}</td>
-                      </tr>
-                    ))}
+                    {filteredMembers.map((m) => {
+                      const bmiVal = calculateBmi(m.weight?.toString(), m.height?.toString());
+                      return (
+                        <tr key={m.id} style={{ borderBottom: '1px solid var(--border-color)' }}>
+                          <td style={{ padding: '1rem', fontWeight: 600 }}>{m.firstName} {m.lastName}</td>
+                          <td style={{ padding: '1rem', color: 'var(--text-secondary)' }}>{m.email}</td>
+                          <td style={{ padding: '1rem', color: 'var(--text-secondary)' }}>{m.dateOfBirth ? calculateAge(m.dateOfBirth) : '-'}</td>
+                          <td style={{ padding: '1rem', color: 'var(--text-secondary)' }}>{m.height && m.weight ? `${m.height}cm / ${m.weight}kg` : '-'}</td>
+                          <td style={{ padding: '1rem' }}>
+                            {bmiVal ? (
+                              <span style={{ fontWeight: 700, color: 'var(--accent)' }}>
+                                {bmiVal} <span style={{ fontSize: '0.75rem', fontWeight: 400, color: 'var(--text-secondary)' }}>({getBmiCategory(parseFloat(bmiVal))})</span>
+                              </span>
+                            ) : '-'}
+                          </td>
+                          <td style={{ padding: '1rem' }}>
+                            <span className={m.status === 'Active' ? 'badge-active' : 'badge-inactive'}>
+                              {m.status}
+                            </span>
+                          </td>
+                          <td style={{ padding: '1rem', color: 'var(--text-secondary)' }}>{new Date(m.joinedDate).toLocaleDateString()}</td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>
@@ -449,9 +533,9 @@ export default function AdminDashboard() {
         {activeTab === 'attendance' && (
           <div className="card-glass" style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <h3 style={{ fontSize: '1.1rem', fontWeight: 700 }}>Today's Live Check-Ins</h3>
+              <h3 style={{ fontSize: '1.1rem', fontWeight: 700 }}>Attendance logs</h3>
               <button onClick={() => setShowCheckInForm(true)} className="btn-primary" style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', padding: '0.6rem 1.2rem' }}>
-                <Plus size={16} /> Check In Member
+                <Plus size={16} /> Scan Scan
               </button>
             </div>
 
@@ -475,22 +559,22 @@ export default function AdminDashboard() {
                   <tbody>
                     {attendance.map((a) => (
                       <tr key={a.id} style={{ borderBottom: '1px solid var(--border-color)' }}>
-                        <td style={{ padding: '1rem', fontWeight: 600 }}>{a.memberFullName}</td>
+                        <td style={{ padding: '1rem', fontWeight: 600 }}>{a.memberName}</td>
                         <td style={{ padding: '1rem', color: 'var(--text-secondary)' }}>
                           <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem' }}>
                             <Calendar size={14} />
-                            {new Date(a.checkInTime).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                            {new Date(a.checkedInAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
                           </span>
                         </td>
                         <td style={{ padding: '1rem', color: 'var(--text-secondary)' }}>
-                          {a.checkOutTime ? (
-                            new Date(a.checkOutTime).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+                          {a.checkedOutAt ? (
+                            new Date(a.checkedOutAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
                           ) : (
                             <span style={{ color: 'var(--accent)', fontWeight: 600 }}>Active In Gym</span>
                           )}
                         </td>
                         <td style={{ padding: '1rem' }}>
-                          {!a.checkOutTime && (
+                          {!a.checkedOutAt && (
                             <button 
                               onClick={() => handleCheckOut(a.id)}
                               className="btn-secondary" 

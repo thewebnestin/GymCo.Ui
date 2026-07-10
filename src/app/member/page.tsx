@@ -1,10 +1,10 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, useRef } from 'react';
 import { useAuth } from '@/context/AuthContext';
 import { api } from '@/services/api';
 import { 
-  Dumbbell, LogOut, Calendar as CalendarIcon, DollarSign, Activity, CreditCard, Clock, Plus, Trash2, CheckCircle2, Circle, X, User as UserIcon
+  Dumbbell, LogOut, Calendar as CalendarIcon, DollarSign, Activity, CreditCard, Clock, Plus, Trash2, CheckCircle2, Circle, X, User as UserIcon, Edit2, Play, Pause, RotateCcw, FastForward
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 
@@ -16,14 +16,17 @@ interface MemberProfileDto {
   phoneNumber: string;
   joinedDate: string;
   status: string;
+  dateOfBirth: string;
+  height: number;
+  weight: number;
 }
 
 interface AttendanceDto {
   id: string;
   memberId: string;
-  memberFullName: string;
-  checkInTime: string;
-  checkOutTime: string | null;
+  memberName: string;
+  checkedInAt: string;
+  checkedOutAt: string | null;
 }
 
 interface PaymentDto {
@@ -34,21 +37,30 @@ interface PaymentDto {
   notes: string;
 }
 
-interface WorkoutExercise {
+interface ExerciseSet {
   id: string;
-  name: string;
-  sets: number;
+  setNumber: number;
   reps: number;
   weight: number;
   completed: boolean;
 }
 
-interface WorkoutPlan {
+interface Subworkout {
   id: string;
   name: string;
-  date: string;
-  exercises: WorkoutExercise[];
+  sets: ExerciseSet[];
 }
+
+interface DailyWorkout {
+  dayName: string; // "Monday", "Tuesday", etc.
+  mainWorkout: string; // e.g. "Leg Day"
+  status: 'Active' | 'Completed' | 'Skipped' | 'Pending';
+  subworkouts: Subworkout[];
+}
+
+const DEFAULT_DAYS = [
+  'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'
+];
 
 export default function MemberDashboard() {
   const { user, logout } = useAuth();
@@ -59,23 +71,62 @@ export default function MemberDashboard() {
   const [attendance, setAttendance] = useState<AttendanceDto[]>([]);
   const [payments, setPayments] = useState<PaymentDto[]>([]);
   
-  // Workouts State
-  const [workouts, setWorkouts] = useState<WorkoutPlan[]>([]);
+  // Edit Profile Stats States
+  const [isEditingStats, setIsEditingStats] = useState(false);
+  const [editHeight, setEditHeight] = useState('');
+  const [editWeight, setEditWeight] = useState('');
+  const [saveSuccessMsg, setSaveSuccessMsg] = useState('');
   
+  // Workouts State (Weekly Program)
+  const [weeklyProgram, setWeeklyProgram] = useState<DailyWorkout[]>([]);
+  const [selectedDay, setSelectedDay] = useState<string>('Monday');
+  
+  // Workout Session Timer
+  const [workoutSeconds, setWorkoutSeconds] = useState(0);
+  const [isTimerRunning, setIsTimerRunning] = useState(false);
+  const timerRef = useRef<NodeJS.Timeout | null>(null);
+
   // UI & Loading States
   const [isLoading, setIsLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState('');
   const [activeSession, setActiveSession] = useState<AttendanceDto | null>(null);
   const [sessionDuration, setSessionDuration] = useState('00:00:00');
 
-  // Form States for Workout
-  const [showWorkoutForm, setShowWorkoutForm] = useState(false);
-  const [workoutName, setWorkoutName] = useState('');
-  const [exercisesList, setExercisesList] = useState<WorkoutExercise[]>([]);
-  const [exName, setExName] = useState('');
-  const [exSets, setExSets] = useState('3');
-  const [exReps, setExReps] = useState('12');
-  const [exWeight, setExWeight] = useState('60');
+  // Form States for adding routines
+  const [showRoutineForm, setShowRoutineForm] = useState(false);
+  const [newMainWorkout, setNewMainWorkout] = useState('');
+  const [newSubworkoutName, setNewSubworkoutName] = useState('');
+  const [setsInput, setSetsInput] = useState<Omit<ExerciseSet, 'id' | 'completed'>[]>([
+    { setNumber: 1, reps: 12, weight: 60 },
+    { setNumber: 2, reps: 10, weight: 70 },
+    { setNumber: 3, reps: 8, weight: 80 }
+  ]);
+
+  // Dynamic calculations helpers
+  const calculateAge = (dobString: string) => {
+    if (!dobString) return 0;
+    const today = new Date();
+    const birthDate = new Date(dobString);
+    let age = today.getFullYear() - birthDate.getFullYear();
+    const m = today.getMonth() - birthDate.getMonth();
+    if (m < 0 || (m === 0 && today.getDate() < birthDate.getDate())) {
+      age--;
+    }
+    return age;
+  };
+
+  const calculateBmi = (w = profile?.weight, h = profile?.height) => {
+    if (!w || !h) return null;
+    const bmiVal = w / ((h / 100) * (h / 100));
+    return bmiVal.toFixed(1);
+  };
+
+  const getBmiCategory = (bmi: number) => {
+    if (bmi < 18.5) return 'Underweight';
+    if (bmi < 25) return 'Normal weight';
+    if (bmi < 30) return 'Overweight';
+    return 'Obese';
+  };
 
   // Fetch Member Profile and isolated logs
   const fetchMemberDetails = async () => {
@@ -86,6 +137,8 @@ export default function MemberDashboard() {
       const profileResponse = await api.get('/api/Members/profile');
       const memberProfile: MemberProfileDto = profileResponse.data.data;
       setProfile(memberProfile);
+      setEditHeight(memberProfile.height?.toString() || '');
+      setEditWeight(memberProfile.weight?.toString() || '');
 
       // 2. Fetch logs (automatically tenant-filtered by backend, client-filtered for this member)
       const [attendanceRes, paymentsRes] = await Promise.all([
@@ -105,8 +158,8 @@ export default function MemberDashboard() {
       setAttendance(memberAttendance);
       setPayments(memberPayments);
 
-      // 3. Resolve active check-in session (where checkOutTime is null)
-      const active = memberAttendance.find(a => !a.checkOutTime);
+      // 3. Resolve active check-in session (where checkedOutAt is null)
+      const active = memberAttendance.find(a => !a.checkedOutAt);
       setActiveSession(active || null);
     } catch (err: any) {
       setErrorMsg('Could not retrieve member profile. Gym admin registration required.');
@@ -121,21 +174,30 @@ export default function MemberDashboard() {
     }
   }, [user]);
 
-  // Load Workouts from Local Storage on mount
+  // Load Workouts Weekly Program from Local Storage on mount
   useEffect(() => {
     if (user) {
-      const storedWorkouts = localStorage.getItem(`workouts_${user.id}`);
-      if (storedWorkouts) {
-        setWorkouts(JSON.parse(storedWorkouts));
+      const stored = localStorage.getItem(`weekly_program_${user.id}`);
+      if (stored) {
+        setWeeklyProgram(JSON.parse(stored));
+      } else {
+        // Initialize default empty program for all days
+        const defaults: DailyWorkout[] = DEFAULT_DAYS.map(d => ({
+          dayName: d,
+          mainWorkout: d === 'Sunday' ? 'Rest Day' : 'Workout Program',
+          status: 'Pending',
+          subworkouts: []
+        }));
+        setWeeklyProgram(defaults);
       }
     }
   }, [user]);
 
-  // Save Workouts to Local Storage helper
-  const saveWorkouts = (updatedWorkouts: WorkoutPlan[]) => {
-    setWorkouts(updatedWorkouts);
+  // Save Weekly Program helper
+  const saveWeeklyProgram = (updated: DailyWorkout[]) => {
+    setWeeklyProgram(updated);
     if (user) {
-      localStorage.setItem(`workouts_${user.id}`, JSON.stringify(updatedWorkouts));
+      localStorage.setItem(`weekly_program_${user.id}`, JSON.stringify(updated));
     }
   };
 
@@ -143,7 +205,7 @@ export default function MemberDashboard() {
   useEffect(() => {
     let interval: any;
     if (activeSession) {
-      const checkInDate = new Date(activeSession.checkInTime).getTime();
+      const checkInDate = new Date(activeSession.checkedInAt).getTime();
       
       const updateDuration = () => {
         const diff = Date.now() - checkInDate;
@@ -159,14 +221,34 @@ export default function MemberDashboard() {
     return () => clearInterval(interval);
   }, [activeSession]);
 
+  // Workout Session Stop Watch Timer
+  useEffect(() => {
+    if (isTimerRunning) {
+      timerRef.current = setInterval(() => {
+        setWorkoutSeconds(prev => prev + 1);
+      }, 1000);
+    } else {
+      if (timerRef.current) clearInterval(timerRef.current);
+    }
+    return () => {
+      if (timerRef.current) clearInterval(timerRef.current);
+    };
+  }, [isTimerRunning]);
+
+  const formatStopwatch = (totalSecs: number) => {
+    const hrs = Math.floor(totalSecs / 3600).toString().padStart(2, '0');
+    const mins = Math.floor((totalSecs % 3600) / 60).toString().padStart(2, '0');
+    const secs = (totalSecs % 60).toString().padStart(2, '0');
+    return `${hrs}:${mins}:${secs}`;
+  };
+
   // Action: Check-in member directly
   const handleCheckIn = async () => {
     if (!profile) return;
     setErrorMsg('');
     try {
       const response = await api.post('/api/Attendance/checkin', {
-        memberId: profile.id,
-        checkInTime: new Date().toISOString()
+        memberId: profile.id
       });
       const newSession = response.data.data;
       setActiveSession(newSession);
@@ -189,58 +271,122 @@ export default function MemberDashboard() {
     }
   };
 
-  // Action: Add exercise to current workout creation builder
-  const handleAddExerciseToBuilder = () => {
-    if (!exName.trim()) return;
-    const newEx: WorkoutExercise = {
-      id: Math.random().toString(36).substr(2, 9),
-      name: exName,
-      sets: parseInt(exSets) || 3,
-      reps: parseInt(exReps) || 12,
-      weight: parseFloat(exWeight) || 0,
-      completed: false
-    };
-    setExercisesList([...exercisesList, newEx]);
-    setExName('');
-  };
-
-  // Action: Create full Workout Plan
-  const handleCreateWorkoutPlan = (e: React.FormEvent) => {
+  // Action: Save updated Height and Weight profile records
+  const handleUpdateProfileStats = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!workoutName.trim() || exercisesList.length === 0) return;
-    
-    const newPlan: WorkoutPlan = {
-      id: Math.random().toString(36).substr(2, 9),
-      name: workoutName,
-      date: new Date().toLocaleDateString(),
-      exercises: exercisesList
-    };
-
-    saveWorkouts([newPlan, ...workouts]);
-    setWorkoutName('');
-    setExercisesList([]);
-    setShowWorkoutForm(false);
+    if (!profile) return;
+    setSaveSuccessMsg('');
+    setErrorMsg('');
+    try {
+      await api.put(`/api/Members/${profile.id}`, {
+        firstName: profile.firstName,
+        lastName: profile.lastName,
+        email: profile.email,
+        phoneNumber: profile.phoneNumber,
+        dateOfBirth: profile.dateOfBirth,
+        status: profile.status,
+        height: parseFloat(editHeight) || 0,
+        weight: parseFloat(editWeight) || 0
+      });
+      setSaveSuccessMsg('Health stats updated successfully!');
+      setIsEditingStats(false);
+      fetchMemberDetails();
+    } catch (err: any) {
+      setErrorMsg(err.response?.data?.message || 'Failed to update stats.');
+    }
   };
 
-  // Action: Delete Workout Plan
-  const handleDeleteWorkout = (id: string) => {
-    saveWorkouts(workouts.filter(w => w.id !== id));
-  };
-
-  // Action: Toggle exercise completion
-  const handleToggleExercise = (planId: string, exId: string) => {
-    const updated = workouts.map(w => {
-      if (w.id === planId) {
+  // Action: Toggle Subworkout set completion status
+  const handleToggleSet = (day: string, subworkoutId: string, setId: string) => {
+    const updated = weeklyProgram.map(d => {
+      if (d.dayName === day) {
         return {
-          ...w,
-          exercises: w.exercises.map(ex => 
-            ex.id === exId ? { ...ex, completed: !ex.completed } : ex
-          )
+          ...d,
+          subworkouts: d.subworkouts.map(sub => {
+            if (sub.id === subworkoutId) {
+              return {
+                ...sub,
+                sets: sub.sets.map(s => s.id === setId ? { ...s, completed: !s.completed } : s)
+              };
+            }
+            return sub;
+          })
         };
       }
-      return w;
+      return d;
     });
-    saveWorkouts(updated);
+    saveWeeklyProgram(updated);
+  };
+
+  // Action: Skip / Activate/ Complete day routine
+  const handleUpdateDayStatus = (day: string, status: DailyWorkout['status']) => {
+    const updated = weeklyProgram.map(d => {
+      if (d.dayName === day) {
+        return { ...d, status };
+      }
+      return d;
+    });
+    saveWeeklyProgram(updated);
+  };
+
+  // Action: Add set definition to builder
+  const handleAddSetToBuilder = () => {
+    const nextSetNumber = setsInput.length + 1;
+    setSetsInput([...setsInput, { setNumber: nextSetNumber, reps: 10, weight: 60 }]);
+  };
+
+  // Action: Remove set from builder
+  const handleRemoveSetFromBuilder = (index: number) => {
+    const filtered = setsInput.filter((_, i) => i !== index).map((s, idx) => ({ ...s, setNumber: idx + 1 }));
+    setSetsInput(filtered);
+  };
+
+  // Action: Save Subworkout routine under Main Workout
+  const handleSaveSubworkoutRoutine = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newMainWorkout.trim() || !newSubworkoutName.trim()) return;
+
+    const updated = weeklyProgram.map(d => {
+      if (d.dayName === selectedDay) {
+        // Build subworkout object
+        const newSub: Subworkout = {
+          id: Math.random().toString(36).substr(2, 9),
+          name: newSubworkoutName,
+          sets: setsInput.map(s => ({
+            ...s,
+            id: Math.random().toString(36).substr(2, 9),
+            completed: false
+          }))
+        };
+        
+        return {
+          ...d,
+          mainWorkout: newMainWorkout,
+          status: d.status === 'Pending' ? 'Active' : d.status,
+          subworkouts: [...d.subworkouts, newSub]
+        };
+      }
+      return d;
+    });
+
+    saveWeeklyProgram(updated);
+    setNewSubworkoutName('');
+    setSetsInput([{ setNumber: 1, reps: 12, weight: 60 }]);
+    setShowRoutineForm(false);
+  };
+
+  // Action: Delete Subworkout
+  const handleDeleteSubworkout = (day: string, subId: string) => {
+    const updated = weeklyProgram.map(d => {
+      if (d.dayName === day) {
+        return {
+          ...d,
+          subworkouts: d.subworkouts.filter(sub => sub.id !== subId)
+        };
+      }
+      return d;
+    });
+    saveWeeklyProgram(updated);
   };
 
   // Calendar parameters generator
@@ -258,7 +404,8 @@ export default function MemberDashboard() {
   };
 
   const daysInMonth = getDaysInMonth();
-  const checkedInDates = attendance.map(a => new Date(a.checkInTime).toDateString());
+  const checkedInDates = attendance.map(a => new Date(a.checkedInAt).toDateString());
+  const activeDayData = weeklyProgram.find(d => d.dayName === selectedDay);
 
   return (
     <div style={{
@@ -356,7 +503,13 @@ export default function MemberDashboard() {
           </div>
         )}
 
-        {/* Workspace Panels depending on activeTab */}
+        {saveSuccessMsg && (
+          <div style={{ background: 'rgba(48, 209, 88, 0.1)', border: '1px solid rgba(48, 209, 88, 0.2)', padding: '0.75rem 1rem', borderRadius: '8px', color: 'var(--success)', fontSize: '0.85rem' }}>
+            {saveSuccessMsg}
+          </div>
+        )}
+
+        {/* Workspace Panels */}
         <AnimatePresence mode="wait">
           {activeTab === 'overview' && (
             <motion.div
@@ -367,18 +520,21 @@ export default function MemberDashboard() {
               transition={{ duration: 0.2 }}
               style={{ display: 'flex', flexDirection: 'column', gap: '2rem' }}
             >
-              {/* Profile Card & Terminal Check-in */}
               <div className="dashboard-grid">
                 {/* Short Profile Welcome Card */}
                 <div className="card-glass" style={{ display: 'flex', flexDirection: 'column', gap: '1rem', justifyContent: 'center' }}>
                   <span style={{ fontSize: '0.75rem', fontWeight: 700, color: 'var(--accent)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Gym Member Status</span>
-                  <h2 style={{ fontSize: '1.6rem', fontWeight: 700 }}>Hello, {user?.firstName}!</h2>
-                  <div style={{ color: 'var(--text-secondary)', fontSize: '0.85rem', lineHeight: 1.5 }}>
-                    Your membership is active. Keep track of your daily workouts and verify check-ins below.
-                  </div>
-                  <div>
-                    Joined Date: <strong style={{ color: '#FFFFFF' }}>{profile ? new Date(profile.joinedDate).toLocaleDateString() : '-'}</strong>
-                  </div>
+                  <h2 style={{ fontSize: '1.6rem', fontWeight: 700 }}>Hello, {profile?.firstName || user?.firstName}!</h2>
+                  
+                  {profile && (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem', color: 'var(--text-secondary)', fontSize: '0.85rem' }}>
+                      <div>Age: <strong style={{ color: '#FFFFFF' }}>{profile.dateOfBirth ? calculateAge(profile.dateOfBirth) : '-'} years old</strong></div>
+                      <div>Stats: <strong style={{ color: '#FFFFFF' }}>{profile.height}cm / {profile.weight}kg</strong></div>
+                      {calculateBmi() && (
+                        <div>BMI: <strong style={{ color: 'var(--accent)' }}>{calculateBmi()}</strong> ({getBmiCategory(parseFloat(calculateBmi() || '0'))})</div>
+                      )}
+                    </div>
+                  )}
                 </div>
 
                 {/* Attendance Terminal */}
@@ -394,7 +550,7 @@ export default function MemberDashboard() {
                         <span style={{ fontWeight: 700, fontSize: '1.1rem' }}>Active Session: {sessionDuration}</span>
                       </div>
                       <p style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', marginBottom: '0.75rem' }}>
-                        Checked in at: {new Date(activeSession.checkInTime).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                        Checked in at: {new Date(activeSession.checkedInAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
                       </p>
                       <button onClick={handleCheckOut} className="btn-primary" style={{ background: 'var(--error)', color: '#FFFFFF', width: '100%' }}>
                         Check Out of Gym
@@ -500,128 +656,272 @@ export default function MemberDashboard() {
               transition={{ duration: 0.2 }}
               style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem' }}
             >
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <h3 style={{ fontSize: '1.15rem', fontWeight: 700 }}>Your Workout Planner</h3>
-                <button onClick={() => setShowWorkoutForm(true)} className="btn-primary" style={{ padding: '0.5rem 1rem', fontSize: '0.85rem', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
-                  <Plus size={16} /> Plan Workout
-                </button>
+              {/* Day Selector Row */}
+              <div style={{ display: 'flex', gap: '0.4rem', overflowX: 'auto', paddingBottom: '0.5rem' }}>
+                {DEFAULT_DAYS.map(day => {
+                  const dayData = weeklyProgram.find(d => d.dayName === day);
+                  const isSelected = selectedDay === day;
+                  let badgeColor = 'rgba(255,255,255,0.1)';
+                  if (dayData?.status === 'Completed') badgeColor = 'rgba(48, 209, 88, 0.2)';
+                  if (dayData?.status === 'Skipped') badgeColor = 'rgba(255, 69, 58, 0.2)';
+                  if (dayData?.status === 'Active') badgeColor = 'rgba(235, 245, 91, 0.2)';
+
+                  return (
+                    <button
+                      key={day}
+                      onClick={() => setSelectedDay(day)}
+                      style={{
+                        padding: '0.6rem 1rem',
+                        background: isSelected ? 'var(--accent)' : 'var(--bg-secondary)',
+                        color: isSelected ? '#000000' : '#FFFFFF',
+                        border: isSelected ? '1px solid var(--accent)' : '1px solid var(--border-color)',
+                        borderRadius: '8px',
+                        fontSize: '0.85rem',
+                        fontWeight: 700,
+                        cursor: 'pointer',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        alignItems: 'center',
+                        gap: '0.25rem',
+                        minWidth: '90px'
+                      }}
+                    >
+                      <span>{day.substring(0, 3)}</span>
+                      <span style={{ 
+                        fontSize: '0.65rem', 
+                        padding: '0.1rem 0.4rem', 
+                        borderRadius: '6px', 
+                        background: isSelected ? 'rgba(0,0,0,0.1)' : badgeColor,
+                        color: isSelected ? '#000000' : '#FFFFFF'
+                      }}>
+                        {dayData?.status || 'Pending'}
+                      </span>
+                    </button>
+                  );
+                })}
               </div>
 
-              {/* Workout Form builder */}
-              {showWorkoutForm && (
-                <div className="card-glass" style={{ border: '1px solid var(--accent-border)' }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.5rem' }}>
-                    <h4 style={{ fontWeight: 700 }}>Plan Workout Routine</h4>
-                    <X size={18} onClick={() => { setShowWorkoutForm(false); setExercisesList([]); }} style={{ cursor: 'pointer' }} />
-                  </div>
-
-                  <form onSubmit={handleCreateWorkoutPlan} style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
-                    <input 
-                      type="text" 
-                      required 
-                      placeholder="Workout Name (e.g., Push Day, Leg Day)" 
-                      className="input-premium" 
-                      value={workoutName} 
-                      onChange={e => setWorkoutName(e.target.value)} 
-                    />
-
-                    {/* Add Exercise Builder Row */}
-                    <div style={{ border: '1px solid var(--border-color)', borderRadius: '8px', padding: '1rem', background: 'rgba(0,0,0,0.2)', display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-                      <span style={{ fontSize: '0.8rem', fontWeight: 600, color: 'var(--accent)' }}>Add Exercises</span>
+              {/* Day Program Console */}
+              {activeDayData && (
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr', gap: '1.5rem' }} className="dashboard-grid">
+                  
+                  {/* Workout Details Card */}
+                  <div className="card-glass" style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem' }}>
+                      <div>
+                        <span style={{ fontSize: '0.75rem', fontWeight: 700, color: 'var(--accent)', textTransform: 'uppercase' }}>Daily Routine Program</span>
+                        <h3 style={{ fontSize: '1.3rem', fontWeight: 800, marginTop: '0.2rem' }}>
+                          {activeDayData.mainWorkout} ({activeDayData.dayName})
+                        </h3>
+                      </div>
                       
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
-                        <input type="text" placeholder="Exercise Name" className="input-premium" value={exName} onChange={e => setExName(e.target.value)} />
-                        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '0.5rem' }}>
-                          <input type="number" placeholder="Sets" className="input-premium" value={exSets} onChange={e => setExSets(e.target.value)} />
-                          <input type="number" placeholder="Reps" className="input-premium" value={exReps} onChange={e => setExReps(e.target.value)} />
-                          <input type="number" placeholder="Wt (kg)" className="input-premium" value={exWeight} onChange={e => setExWeight(e.target.value)} />
-                        </div>
+                      {/* Day status controls */}
+                      <div style={{ display: 'flex', gap: '0.5rem' }}>
+                        <button 
+                          onClick={() => handleUpdateDayStatus(selectedDay, 'Skipped')} 
+                          className="btn-secondary" 
+                          style={{ padding: '0.4rem 0.8rem', fontSize: '0.75rem', borderColor: 'var(--error)', color: 'var(--error)' }}
+                        >
+                          Skip Day
+                        </button>
+                        <button 
+                          onClick={() => handleUpdateDayStatus(selectedDay, 'Completed')} 
+                          className="btn-primary" 
+                          style={{ padding: '0.4rem 0.8rem', fontSize: '0.75rem', background: 'var(--success)', color: '#FFFFFF' }}
+                        >
+                          Complete Day
+                        </button>
+                        <button 
+                          onClick={() => setShowRoutineForm(true)} 
+                          className="btn-primary" 
+                          style={{ padding: '0.4rem 0.8rem', fontSize: '0.75rem' }}
+                        >
+                          Configure Workout
+                        </button>
                       </div>
-
-                      <button type="button" className="btn-secondary" onClick={handleAddExerciseToBuilder} style={{ padding: '0.5rem', fontSize: '0.85rem' }}>
-                        Add Exercise
-                      </button>
-
-                      {/* Exercises list preview */}
-                      {exercisesList.length > 0 && (
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem', marginTop: '0.5rem' }}>
-                          {exercisesList.map((ex, i) => (
-                            <div key={i} style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.85rem', color: 'var(--text-secondary)', borderBottom: '1px solid rgba(255, 255, 255, 0.05)', paddingBottom: '0.25rem' }}>
-                              <span>{ex.name}</span>
-                              <span>{ex.sets}x{ex.reps} ({ex.weight}kg)</span>
-                            </div>
-                          ))}
-                        </div>
-                      )}
                     </div>
 
-                    <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.75rem' }}>
-                      <button type="button" className="btn-secondary" onClick={() => { setShowWorkoutForm(false); setExercisesList([]); }}>Cancel</button>
-                      <button type="submit" className="btn-primary" disabled={exercisesList.length === 0}>Save Routine</button>
-                    </div>
-                  </form>
-                </div>
-              )}
-
-              {/* Workout List */}
-              {workouts.length === 0 ? (
-                <p style={{ color: 'var(--text-secondary)', fontSize: '0.9rem', textAlign: 'center', padding: '2rem' }}>No workout routines planned yet.</p>
-              ) : (
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: '1.5rem' }}>
-                  {workouts.map((plan) => (
-                    <div key={plan.id} className="card-glass" style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                        <div>
-                          <h4 style={{ fontSize: '1.05rem', fontWeight: 700 }}>{plan.name}</h4>
-                          <span style={{ fontSize: '0.7rem', color: 'var(--text-secondary)' }}>Date: {plan.date}</span>
-                        </div>
-                        <Trash2 
-                          size={18} 
-                          onClick={() => handleDeleteWorkout(plan.id)} 
-                          style={{ cursor: 'pointer', color: 'var(--text-muted)' }}
-                          onMouseEnter={e => e.currentTarget.style.color = 'var(--error)'}
-                          onMouseLeave={e => e.currentTarget.style.color = 'var(--text-muted)'}
-                        />
+                    {/* Workout stopwatch widget */}
+                    <div style={{ 
+                      background: 'rgba(235, 245, 91, 0.04)', 
+                      border: '1px solid var(--accent-border)', 
+                      borderRadius: '8px', 
+                      padding: '1rem',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between'
+                    }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                        <Clock size={18} style={{ color: 'var(--accent)' }} />
+                        <span style={{ fontSize: '0.85rem', color: 'var(--text-secondary)' }}>Workout Session Stopwatch</span>
                       </div>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
+                        <span style={{ fontSize: '1.25rem', fontFamily: 'monospace', fontWeight: 700 }}>
+                          {formatStopwatch(workoutSeconds)}
+                        </span>
+                        <div style={{ display: 'flex', gap: '0.35rem' }}>
+                          {isTimerRunning ? (
+                            <button onClick={() => setIsTimerRunning(false)} style={{ background: 'transparent', border: 'none', color: 'var(--accent)', cursor: 'pointer' }} title="Pause">
+                              <Pause size={18} />
+                            </button>
+                          ) : (
+                            <button onClick={() => setIsTimerRunning(true)} style={{ background: 'transparent', border: 'none', color: 'var(--accent)', cursor: 'pointer' }} title="Start">
+                              <Play size={18} />
+                            </button>
+                          )}
+                          <button onClick={() => { setIsTimerRunning(false); setWorkoutSeconds(0); }} style={{ background: 'transparent', border: 'none', color: 'var(--text-muted)', cursor: 'pointer' }} title="Reset">
+                            <RotateCcw size={18} />
+                          </button>
+                        </div>
+                      </div>
+                    </div>
 
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
-                        {plan.exercises.map((ex) => (
-                          <div 
-                            key={ex.id} 
-                            onClick={() => handleToggleExercise(plan.id, ex.id)}
-                            style={{ 
-                              display: 'flex', 
-                              alignItems: 'center', 
-                              justifyContent: 'space-between',
-                              padding: '0.5rem',
-                              background: ex.completed ? 'rgba(48, 209, 88, 0.04)' : 'rgba(255, 255, 255, 0.01)',
-                              border: ex.completed ? '1px solid rgba(48, 209, 88, 0.1)' : '1px solid var(--border-color)',
-                              borderRadius: '6px',
-                              cursor: 'pointer'
-                            }}
-                          >
-                            <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
-                              {ex.completed ? (
-                                <CheckCircle2 size={16} style={{ color: 'var(--success)' }} />
-                              ) : (
-                                <Circle size={16} style={{ color: 'var(--text-muted)' }} />
-                              )}
-                              <span style={{ 
-                                fontSize: '0.85rem', 
-                                textDecoration: ex.completed ? 'line-through' : 'none', 
-                                color: ex.completed ? 'var(--text-secondary)' : '#FFFFFF' 
-                              }}>
-                                {ex.name}
-                              </span>
+                    {/* List of subworkouts and checklists */}
+                    {activeDayData.subworkouts.length === 0 ? (
+                      <div style={{ textAlign: 'center', color: 'var(--text-secondary)', padding: '2.5rem', border: '1px dashed var(--border-color)', borderRadius: '8px' }}>
+                        No routines configured for this day. Click "Configure Workout" to add checklists!
+                      </div>
+                    ) : (
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
+                        {activeDayData.subworkouts.map((sub) => (
+                          <div key={sub.id} style={{ border: '1px solid var(--border-color)', borderRadius: '8px', padding: '1rem', background: 'rgba(255, 255, 255, 0.01)' }}>
+                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.75rem' }}>
+                              <h4 style={{ fontWeight: 700, fontSize: '1rem', color: 'var(--accent)' }}>{sub.name}</h4>
+                              <Trash2 
+                                size={16} 
+                                onClick={() => handleDeleteSubworkout(selectedDay, sub.id)}
+                                style={{ cursor: 'pointer', color: 'var(--text-secondary)' }}
+                                onMouseEnter={e => e.currentTarget.style.color = 'var(--error)'}
+                                onMouseLeave={e => e.currentTarget.style.color = 'var(--text-secondary)'}
+                              />
                             </div>
-                            <span style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
-                              {ex.sets}x{ex.reps} ({ex.weight}kg)
-                            </span>
+
+                            {/* Subworkout Sets Checklist */}
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
+                              {sub.sets.map((set) => (
+                                <div 
+                                  key={set.id}
+                                  onClick={() => handleToggleSet(selectedDay, sub.id, set.id)}
+                                  style={{
+                                    display: 'flex',
+                                    justifyContent: 'space-between',
+                                    alignItems: 'center',
+                                    padding: '0.5rem 0.75rem',
+                                    background: set.completed ? 'rgba(48, 209, 88, 0.04)' : 'rgba(255, 255, 255, 0.01)',
+                                    border: set.completed ? '1px solid rgba(48, 209, 88, 0.2)' : '1px solid var(--border-color)',
+                                    borderRadius: '6px',
+                                    cursor: 'pointer',
+                                    transition: 'var(--transition)'
+                                  }}
+                                >
+                                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
+                                    {set.completed ? (
+                                      <CheckCircle2 size={16} style={{ color: 'var(--success)' }} />
+                                    ) : (
+                                      <Circle size={16} style={{ color: 'var(--text-muted)' }} />
+                                    )}
+                                    <span style={{ 
+                                      fontSize: '0.85rem', 
+                                      textDecoration: set.completed ? 'line-through' : 'none', 
+                                      color: set.completed ? 'var(--text-secondary)' : '#FFFFFF' 
+                                    }}>
+                                      Set {set.setNumber}
+                                    </span>
+                                  </div>
+                                  <span style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
+                                    {set.reps} reps @ {set.weight} kg
+                                  </span>
+                                </div>
+                              ))}
+                            </div>
                           </div>
                         ))}
                       </div>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {/* Configure workout routines Form overlay */}
+              {showRoutineForm && (
+                <div className="card-glass" style={{ border: '1px solid var(--accent-border)' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.5rem' }}>
+                    <h4 style={{ fontWeight: 700 }}>Configure {selectedDay} Program</h4>
+                    <X size={18} onClick={() => setShowRoutineForm(false)} style={{ cursor: 'pointer' }} />
+                  </div>
+
+                  <form onSubmit={handleSaveSubworkoutRoutine} style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
+                    <input 
+                      type="text" 
+                      required 
+                      placeholder="Main Workout Theme (e.g. Leg Day, Chest/Triceps)" 
+                      className="input-premium" 
+                      value={newMainWorkout} 
+                      onChange={e => setNewMainWorkout(e.target.value)} 
+                    />
+
+                    <div style={{ border: '1px solid var(--border-color)', borderRadius: '8px', padding: '1rem', display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+                      <span style={{ fontSize: '0.8rem', fontWeight: 600, color: 'var(--accent)' }}>Exercise Checklist Definition</span>
+                      
+                      <input 
+                        type="text" 
+                        required 
+                        placeholder="Exercise Name (e.g. 1. Squats, 2. Leg Press)" 
+                        className="input-premium" 
+                        value={newSubworkoutName} 
+                        onChange={e => setNewSubworkoutName(e.target.value)} 
+                      />
+
+                      {/* Sets checklist builders */}
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+                        {setsInput.map((set, i) => (
+                          <div key={i} style={{ display: 'grid', gridTemplateColumns: '1.5fr 2fr 2fr 0.5fr', gap: '0.5rem', alignItems: 'center' }}>
+                            <span style={{ fontSize: '0.8rem', fontWeight: 600 }}>Set {set.setNumber}</span>
+                            <input 
+                              type="number" 
+                              placeholder="Reps" 
+                              className="input-premium" 
+                              value={set.reps} 
+                              onChange={e => {
+                                const val = parseInt(e.target.value) || 0;
+                                const updated = [...setsInput];
+                                updated[i].reps = val;
+                                setSetsInput(updated);
+                              }} 
+                            />
+                            <input 
+                              type="number" 
+                              placeholder="Weight (kg)" 
+                              className="input-premium" 
+                              value={set.weight} 
+                              onChange={e => {
+                                const val = parseFloat(e.target.value) || 0;
+                                const updated = [...setsInput];
+                                updated[i].weight = val;
+                                setSetsInput(updated);
+                              }} 
+                            />
+                            {setsInput.length > 1 && (
+                              <Trash2 
+                                size={16} 
+                                onClick={() => handleRemoveSetFromBuilder(i)}
+                                style={{ cursor: 'pointer', color: 'var(--error)' }}
+                              />
+                            )}
+                          </div>
+                        ))}
+                      </div>
+
+                      <button type="button" className="btn-secondary" onClick={handleAddSetToBuilder} style={{ padding: '0.5rem', fontSize: '0.8rem' }}>
+                        Add Set
+                      </button>
                     </div>
-                  ))}
+
+                    <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.75rem' }}>
+                      <button type="button" className="btn-secondary" onClick={() => setShowRoutineForm(false)}>Cancel</button>
+                      <button type="submit" className="btn-primary">Save Checklist</button>
+                    </div>
+                  </form>
                 </div>
               )}
             </motion.div>
@@ -638,7 +938,7 @@ export default function MemberDashboard() {
               style={{
                 display: 'flex',
                 flexDirection: 'column',
-                gap: '2.5rem',
+                gap: '2rem',
                 maxWidth: '650px',
                 margin: '0 auto',
                 width: '100%',
@@ -646,7 +946,7 @@ export default function MemberDashboard() {
               }}
             >
               {/* Profile Card Header */}
-              <div style={{ display: 'flex', alignItems: 'center', gap: '1.5rem' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '1.5rem', flexWrap: 'wrap' }}>
                 <div style={{
                   background: 'var(--accent)',
                   borderRadius: '50%',
@@ -667,6 +967,35 @@ export default function MemberDashboard() {
                 </div>
               </div>
 
+              {/* Editable Health statistics form */}
+              {isEditingStats ? (
+                <form onSubmit={handleUpdateProfileStats} style={{ border: '1px solid var(--accent-border)', borderRadius: '8px', padding: '1.25rem', background: 'rgba(0,0,0,0.1)', display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
+                  <span style={{ fontSize: '0.85rem', fontWeight: 700, color: 'var(--accent)' }}>Edit Health Statistics</span>
+                  
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem' }}>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
+                      <label style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>Height (cm)</label>
+                      <input type="number" step="0.1" required className="input-premium" value={editHeight} onChange={e => setEditHeight(e.target.value)} />
+                    </div>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
+                      <label style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>Weight (kg)</label>
+                      <input type="number" step="0.1" required className="input-premium" value={editWeight} onChange={e => setEditWeight(e.target.value)} />
+                    </div>
+                  </div>
+
+                  <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.75rem' }}>
+                    <button type="button" className="btn-secondary" onClick={() => setIsEditingStats(false)} style={{ padding: '0.4rem 0.8rem', fontSize: '0.8rem' }}>Cancel</button>
+                    <button type="submit" className="btn-primary" style={{ padding: '0.4rem 0.8rem', fontSize: '0.8rem' }}>Save Stats</button>
+                  </div>
+                </form>
+              ) : (
+                <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+                  <button onClick={() => setIsEditingStats(true)} className="btn-secondary" style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', padding: '0.45rem 1rem', fontSize: '0.8rem' }}>
+                    <Edit2 size={14} /> Update Health Stats
+                  </button>
+                </div>
+              )}
+
               {/* Profile Details List */}
               <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem', borderTop: '1px solid var(--border-color)', paddingTop: '1.5rem' }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '1px solid rgba(255,255,255,0.03)', paddingBottom: '0.75rem' }}>
@@ -680,12 +1009,31 @@ export default function MemberDashboard() {
                 </div>
 
                 <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '1px solid rgba(255,255,255,0.03)', paddingBottom: '0.75rem' }}>
+                  <span style={{ color: 'var(--text-secondary)', fontSize: '0.9rem' }}>Calculated Age</span>
+                  <strong style={{ fontSize: '0.95rem' }}>{profile?.dateOfBirth ? `${calculateAge(profile.dateOfBirth)} years old` : '-'}</strong>
+                </div>
+
+                <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '1px solid rgba(255,255,255,0.03)', paddingBottom: '0.75rem' }}>
+                  <span style={{ color: 'var(--text-secondary)', fontSize: '0.9rem' }}>Height / Weight</span>
+                  <strong style={{ fontSize: '0.95rem' }}>{profile?.height} cm / {profile?.weight} kg</strong>
+                </div>
+
+                <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '1px solid rgba(255,255,255,0.03)', paddingBottom: '0.75rem' }}>
+                  <span style={{ color: 'var(--text-secondary)', fontSize: '0.9rem' }}>Body Mass Index (BMI)</span>
+                  {calculateBmi() ? (
+                    <strong style={{ fontSize: '0.95rem', color: 'var(--accent)' }}>
+                      {calculateBmi()} ({getBmiCategory(parseFloat(calculateBmi() || '0'))})
+                    </strong>
+                  ) : <strong>-</strong>}
+                </div>
+
+                <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '1px solid rgba(255,255,255,0.03)', paddingBottom: '0.75rem' }}>
                   <span style={{ color: 'var(--text-secondary)', fontSize: '0.9rem' }}>Membership Onboarded</span>
                   <strong style={{ fontSize: '0.95rem' }}>{profile ? new Date(profile.joinedDate).toLocaleDateString() : '-'}</strong>
                 </div>
 
                 <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '1px solid rgba(255,255,255,0.03)', paddingBottom: '0.75rem' }}>
-                  <span style={{ color: 'var(--text-secondary)', fontSize: '0.9rem' }}>Tenant TenantId</span>
+                  <span style={{ color: 'var(--text-secondary)', fontSize: '0.9rem' }}>Tenant ID</span>
                   <span style={{ fontSize: '0.8rem', fontFamily: 'monospace', color: 'var(--accent)' }}>{user?.tenantId}</span>
                 </div>
 
