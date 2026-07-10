@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/context/AuthContext';
 import { api } from '@/services/api';
-import { Dumbbell, ArrowRight, ArrowLeft, CheckCircle, ShieldAlert, User, Mail, Lock, Phone } from 'lucide-react';
+import { Dumbbell, ArrowRight, ArrowLeft, CheckCircle, ShieldAlert, User, Mail, Lock } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 
 export default function TenantSignupPage() {
@@ -18,10 +18,7 @@ export default function TenantSignupPage() {
   const [lastName, setLastName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [phoneNumber, setPhoneNumber] = useState('');
 
-  const [tenantId, setTenantId] = useState<string | null>(null);
-  
   const [errorMsg, setErrorMsg] = useState('');
   const [isLoadingState, setIsLoadingState] = useState(false);
 
@@ -41,64 +38,42 @@ export default function TenantSignupPage() {
     }
   }, [authLoading, isAuthenticated, user, router]);
 
-  const handleStep1 = async (e: React.FormEvent) => {
+  const handleStep1 = (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg('');
-    setIsLoadingState(true);
 
     // Validate subdomain format (alphanumeric only)
     const cleanedSubdomain = subdomain.trim().toLowerCase().replace(/[^a-z0-9]/g, '');
     if (!cleanedSubdomain) {
       setErrorMsg('Please specify a valid alphanumeric subdomain.');
-      setIsLoadingState(false);
       return;
     }
 
-    try {
-      // Step 1 call: Provision Tenant
-      const response = await api.post('/api/Tenants', {
-        name: gymName,
-        identifier: cleanedSubdomain,
-        subscriptionPlanId: null
-      });
-
-      // API responses are wrapped in ApiResponse<T>
-      const tenantData = response.data.data;
-      setTenantId(tenantData.id);
-      setStep(2);
-    } catch (err: any) {
-      setErrorMsg(err.response?.data?.message || 'Failed to provision tenant. Subdomain might be taken.');
-    } finally {
-      setIsLoadingState(false);
-    }
+    setStep(2);
   };
 
-  const handleStep2 = async (e: React.FormEvent) => {
+  const handleStep2Submit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg('');
     setIsLoadingState(true);
 
-    if (!tenantId) {
-      setErrorMsg('Missing Tenant context. Please restart registration.');
-      setIsLoadingState(false);
-      return;
-    }
+    const cleanedSubdomain = subdomain.trim().toLowerCase().replace(/[^a-z0-9]/g, '');
 
     try {
-      // Step 2 call: Register owner account linked to tenantId
-      await api.post('/api/Auth/register', {
-        email,
-        password,
-        firstName,
-        lastName,
-        phoneNumber,
-        tenantId
+      // Step 2 call: Trigger unified POST /api/Tenants endpoint
+      await api.post('/api/Tenants', {
+        name: gymName,
+        identifier: cleanedSubdomain,
+        adminEmail: email,
+        adminPassword: password,
+        adminFirstName: firstName,
+        adminLastName: lastName
       });
 
-      // Automatically log the new Tenant Admin in
+      // Automatically log the new Tenant Admin in using AuthContext
       await login(email, password);
     } catch (err: any) {
-      setErrorMsg(err.toString());
+      setErrorMsg(err.response?.data?.message || err.toString() || 'Failed to onboard gym.');
       setIsLoadingState(false);
     }
   };
@@ -206,7 +181,7 @@ export default function TenantSignupPage() {
               <div style={{ marginBottom: '1.5rem' }}>
                 <h3 style={{ fontSize: '1.4rem', fontWeight: 700, marginBottom: '0.5rem' }}>Register Your Gym Brand</h3>
                 <p style={{ color: 'var(--text-secondary)', fontSize: '0.85rem', lineHeight: 1.4 }}>
-                  Establish your tenant container. Choose a unique system subdomain for your branch.
+                  Establish your independent SaaS tenant. Choose a unique system subdomain for your fitness club branch.
                 </p>
               </div>
 
@@ -253,11 +228,10 @@ export default function TenantSignupPage() {
 
                 <button 
                   type="submit" 
-                  disabled={isLoadingState}
                   className="btn-primary" 
                   style={{ width: '100%', marginTop: '0.75rem', gap: '0.5rem' }}
                 >
-                  {isLoadingState ? 'Provisioning...' : 'Provision Brand'} <ArrowRight size={16} />
+                  Next Step <ArrowRight size={16} />
                 </button>
               </form>
             </motion.div>
@@ -270,9 +244,9 @@ export default function TenantSignupPage() {
               transition={{ duration: 0.3 }}
             >
               <div style={{ marginBottom: '1.5rem', display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', color: 'var(--success)' }}>
-                  <CheckCircle size={18} />
-                  <span style={{ fontSize: '0.85rem', fontWeight: 600 }}>Brand Registered Successfully!</span>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', cursor: 'pointer' }} onClick={() => setStep(1)}>
+                  <ArrowLeft size={16} style={{ color: 'var(--accent)' }} />
+                  <span style={{ fontSize: '0.85rem', fontWeight: 600, color: 'var(--accent)' }}>Back to Step 1</span>
                 </div>
                 <h3 style={{ fontSize: '1.4rem', fontWeight: 700 }}>Owner Account Setup</h3>
                 <p style={{ color: 'var(--text-secondary)', fontSize: '0.85rem' }}>
@@ -280,7 +254,7 @@ export default function TenantSignupPage() {
                 </p>
               </div>
 
-              <form onSubmit={handleStep2} style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
+              <form onSubmit={handleStep2Submit} style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem' }}>
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
                     <label style={{ fontSize: '0.8rem', fontWeight: 600, color: 'var(--text-secondary)' }}>First Name</label>
@@ -342,29 +316,13 @@ export default function TenantSignupPage() {
                   </div>
                 </div>
 
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
-                  <label style={{ fontSize: '0.8rem', fontWeight: 600, color: 'var(--text-secondary)' }}>Phone Number</label>
-                  <div style={{ position: 'relative' }}>
-                    <Phone size={16} style={{ position: 'absolute', left: '1rem', top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)' }} />
-                    <input 
-                      type="text" 
-                      required
-                      className="input-premium" 
-                      placeholder="7909147518"
-                      value={phoneNumber}
-                      onChange={(e) => setPhoneNumber(e.target.value)}
-                      style={{ paddingLeft: '2.5rem' }}
-                    />
-                  </div>
-                </div>
-
                 <button 
                   type="submit" 
                   disabled={isLoadingState}
                   className="btn-primary" 
                   style={{ width: '100%', marginTop: '0.75rem' }}
                 >
-                  {isLoadingState ? 'Registering...' : 'Register & Log In'}
+                  {isLoadingState ? 'Registering Gym...' : 'Register Gym & Log In'}
                 </button>
               </form>
             </motion.div>
