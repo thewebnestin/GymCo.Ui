@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect } from 'react';
+import React, { useLayoutEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/context/AuthContext';
 
@@ -12,28 +12,37 @@ interface RoleGuardProps {
 export const RoleGuard: React.FC<RoleGuardProps> = ({ children, allowedRoles }) => {
   const { user, isAuthenticated, isLoading } = useAuth();
   const router = useRouter();
+  const [isAuthorized, setIsAuthorized] = useState(false);
 
-  useEffect(() => {
-    if (!isLoading) {
-      if (!isAuthenticated) {
-        router.push('/auth/login');
-      } else if (user) {
-        const hasAccess = user.roles.some((role) => allowedRoles.includes(role));
-        if (!hasAccess) {
-          // Redirect to appropriate dashboard based on the user's actual role
-          if (user.roles.includes('PlatformAdmin')) {
-            router.push('/superadmin');
-          } else if (user.roles.includes('TenantAdmin') || user.roles.includes('Trainer')) {
-            router.push('/admin');
-          } else {
-            router.push('/member');
-          }
-        }
-      }
+  // useLayoutEffect runs synchronously before paint.
+  // This ensures the page content is NEVER rendered before auth is verified.
+  useLayoutEffect(() => {
+    if (isLoading) return; // Still resolving token — stay on loading screen
+
+    if (!isAuthenticated || !user) {
+      router.replace('/auth/login');
+      return;
     }
+
+    const hasAccess = user.roles.some((role) => allowedRoles.includes(role));
+    if (!hasAccess) {
+      // Redirect to appropriate dashboard based on the user's actual role
+      if (user.roles.includes('PlatformAdmin')) {
+        router.replace('/superadmin');
+      } else if (user.roles.includes('TenantAdmin') || user.roles.includes('Trainer')) {
+        router.replace('/admin');
+      } else {
+        router.replace('/member');
+      }
+      return;
+    }
+
+    // User has access — allow rendering
+    setIsAuthorized(true);
   }, [isLoading, isAuthenticated, user, allowedRoles, router]);
 
-  if (isLoading) {
+  // While loading or not yet authorized, show the premium loading screen
+  if (isLoading || !isAuthorized) {
     return (
       <div style={{
         display: 'flex',
@@ -43,7 +52,11 @@ export const RoleGuard: React.FC<RoleGuardProps> = ({ children, allowedRoles }) 
         alignItems: 'center',
         justifyContent: 'center',
         backgroundColor: '#080808',
-        color: '#FFFFFF'
+        color: '#FFFFFF',
+        position: 'fixed',
+        top: 0,
+        left: 0,
+        zIndex: 9999,
       }}>
         {/* Animated Premium Light Yellow Spinner */}
         <div style={{
@@ -72,17 +85,6 @@ export const RoleGuard: React.FC<RoleGuardProps> = ({ children, allowedRoles }) 
         `}</style>
       </div>
     );
-  }
-
-  if (!isAuthenticated) {
-    return null; // Awaiting redirection in useEffect
-  }
-
-  if (user) {
-    const hasAccess = user.roles.some((role) => allowedRoles.includes(role));
-    if (!hasAccess) {
-      return null; // Awaiting redirection in useEffect
-    }
   }
 
   return <>{children}</>;

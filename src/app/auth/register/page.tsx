@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useLayoutEffect } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/context/AuthContext';
@@ -29,15 +29,15 @@ export default function RegisterPage() {
   const { isAuthenticated, user, isLoading, login } = useAuth();
   const router = useRouter();
 
-  // Redirect if already authenticated
-  useEffect(() => {
+  // Redirect if already authenticated — useLayoutEffect prevents form flash
+  useLayoutEffect(() => {
     if (!isLoading && isAuthenticated && user) {
       if (user.roles.includes('PlatformAdmin')) {
-        router.push('/superadmin');
+        router.replace('/superadmin');
       } else if (user.roles.includes('TenantAdmin') || user.roles.includes('Trainer')) {
-        router.push('/admin');
+        router.replace('/admin');
       } else {
-        router.push('/member');
+        router.replace('/member');
       }
     }
   }, [isLoading, isAuthenticated, user, router]);

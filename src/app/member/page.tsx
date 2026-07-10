@@ -4,7 +4,7 @@ import React, { useEffect, useState, useRef } from 'react';
 import { useAuth } from '@/context/AuthContext';
 import { api } from '@/services/api';
 import { 
-  Dumbbell, LogOut, Calendar as CalendarIcon, DollarSign, Activity, CreditCard, Clock, Plus, Trash2, CheckCircle2, Circle, X, User as UserIcon, Edit2, Play, Pause, RotateCcw, FastForward
+  Dumbbell, LogOut, Calendar as CalendarIcon, DollarSign, Activity, CreditCard, Clock, Plus, Trash2, CheckCircle2, Circle, X, User as UserIcon, Edit2, Play, Pause, RotateCcw, FastForward, Lock, Building2
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 
@@ -76,6 +76,17 @@ export default function MemberDashboard() {
   const [editHeight, setEditHeight] = useState('');
   const [editWeight, setEditWeight] = useState('');
   const [saveSuccessMsg, setSaveSuccessMsg] = useState('');
+
+  // Gym Name State
+  const [gymName, setGymName] = useState<string>('');
+
+  // Change Password States
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [passwordMsg, setPasswordMsg] = useState('');
+  const [passwordError, setPasswordError] = useState('');
+  const [isChangingPassword, setIsChangingPassword] = useState(false);
   
   // Workouts State (Weekly Program)
   const [weeklyProgram, setWeeklyProgram] = useState<DailyWorkout[]>([]);
@@ -128,6 +139,23 @@ export default function MemberDashboard() {
     return 'Obese';
   };
 
+  // Safe date parser that handles both ISO strings and .NET date formats
+  const safeParseDate = (dateStr: string): Date => {
+    if (!dateStr) return new Date(NaN);
+    const d = new Date(dateStr);
+    return isNaN(d.getTime()) ? new Date(NaN) : d;
+  };
+
+  // Fetch Gym Name from Tenant
+  const fetchGymName = async () => {
+    try {
+      const res = await api.get('/api/Tenants/my-gym');
+      setGymName(res.data.data.name || 'My Gym');
+    } catch {
+      setGymName('My Gym');
+    }
+  };
+
   // Fetch Member Profile and isolated logs
   const fetchMemberDetails = async () => {
     setIsLoading(true);
@@ -171,6 +199,7 @@ export default function MemberDashboard() {
   useEffect(() => {
     if (user) {
       fetchMemberDetails();
+      fetchGymName();
     }
   }, [user]);
 
@@ -205,10 +234,16 @@ export default function MemberDashboard() {
   useEffect(() => {
     let interval: any;
     if (activeSession) {
-      const checkInDate = new Date(activeSession.checkedInAt).getTime();
+      const checkInDate = safeParseDate(activeSession.checkedInAt).getTime();
       
+      if (isNaN(checkInDate)) {
+        setSessionDuration('00:00:00');
+        return;
+      }
+
       const updateDuration = () => {
         const diff = Date.now() - checkInDate;
+        if (diff < 0) { setSessionDuration('00:00:00'); return; }
         const hrs = Math.floor(diff / 3600000).toString().padStart(2, '0');
         const mins = Math.floor((diff % 3600000) / 60000).toString().padStart(2, '0');
         const secs = Math.floor((diff % 60000) / 1000).toString().padStart(2, '0');
@@ -217,6 +252,8 @@ export default function MemberDashboard() {
 
       updateDuration();
       interval = setInterval(updateDuration, 1000);
+    } else {
+      setSessionDuration('00:00:00');
     }
     return () => clearInterval(interval);
   }, [activeSession]);
@@ -265,9 +302,49 @@ export default function MemberDashboard() {
     try {
       await api.post(`/api/Attendance/checkout/${activeSession.id}`);
       setActiveSession(null);
+      setSessionDuration('00:00:00');
       fetchMemberDetails();
     } catch (err: any) {
-      setErrorMsg(err.response?.data?.message || 'Check-out failed.');
+      // If already checked out, clear the stale session and refresh
+      if (err.response?.data?.message?.includes('already checked out')) {
+        setActiveSession(null);
+        setSessionDuration('00:00:00');
+        fetchMemberDetails();
+      } else {
+        setErrorMsg(err.response?.data?.message || 'Check-out failed.');
+      }
+    }
+  };
+
+  // Action: Change Password
+  const handleChangePassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setPasswordMsg('');
+    setPasswordError('');
+
+    if (newPassword !== confirmPassword) {
+      setPasswordError('New password and confirmation do not match.');
+      return;
+    }
+    if (newPassword.length < 6) {
+      setPasswordError('New password must be at least 6 characters.');
+      return;
+    }
+
+    setIsChangingPassword(true);
+    try {
+      await api.post('/api/Auth/change-password', {
+        currentPassword,
+        newPassword
+      });
+      setPasswordMsg('Password changed successfully!');
+      setCurrentPassword('');
+      setNewPassword('');
+      setConfirmPassword('');
+    } catch (err: any) {
+      setPasswordError(err.response?.data?.message || 'Failed to change password.');
+    } finally {
+      setIsChangingPassword(false);
     }
   };
 
@@ -550,7 +627,7 @@ export default function MemberDashboard() {
                         <span style={{ fontWeight: 700, fontSize: '1.1rem' }}>Active Session: {sessionDuration}</span>
                       </div>
                       <p style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', marginBottom: '0.75rem' }}>
-                        Checked in at: {new Date(activeSession.checkedInAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                        Checked in at: {(() => { const d = safeParseDate(activeSession.checkedInAt); return isNaN(d.getTime()) ? 'Just now' : d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }); })()}
                       </p>
                       <button onClick={handleCheckOut} className="btn-primary" style={{ background: 'var(--error)', color: '#FFFFFF', width: '100%' }}>
                         Check Out of Gym
@@ -934,112 +1011,165 @@ export default function MemberDashboard() {
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -10 }}
               transition={{ duration: 0.2 }}
-              className="card-glass"
               style={{
                 display: 'flex',
                 flexDirection: 'column',
                 gap: '2rem',
                 maxWidth: '650px',
                 margin: '0 auto',
-                width: '100%',
-                padding: '2.5rem 2rem'
+                width: '100%'
               }}
             >
-              {/* Profile Card Header */}
-              <div style={{ display: 'flex', alignItems: 'center', gap: '1.5rem', flexWrap: 'wrap' }}>
-                <div style={{
-                  background: 'var(--accent)',
-                  borderRadius: '50%',
-                  padding: '1.25rem',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  boxShadow: '0 0 20px var(--accent-muted)',
-                  border: '2px solid rgba(255, 255, 255, 0.1)'
-                }}>
-                  <UserIcon size={36} style={{ color: '#000000' }} />
+              {/* Profile Card */}
+              <div className="card-glass" style={{ display: 'flex', flexDirection: 'column', gap: '2rem', padding: '2.5rem 2rem' }}>
+                {/* Profile Card Header */}
+                <div style={{ display: 'flex', alignItems: 'center', gap: '1.5rem', flexWrap: 'wrap' }}>
+                  <div style={{
+                    background: 'var(--accent)',
+                    borderRadius: '50%',
+                    padding: '1.25rem',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    boxShadow: '0 0 20px var(--accent-muted)',
+                    border: '2px solid rgba(255, 255, 255, 0.1)'
+                  }}>
+                    <UserIcon size={36} style={{ color: '#000000' }} />
+                  </div>
+                  <div>
+                    <h3 style={{ fontSize: '1.5rem', fontWeight: 700 }}>{profile?.firstName} {profile?.lastName}</h3>
+                    <span className="badge-active" style={{ fontSize: '0.75rem', marginTop: '0.4rem', display: 'inline-block' }}>
+                      Gym Member
+                    </span>
+                    {gymName && (
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', marginTop: '0.5rem', color: 'var(--text-secondary)', fontSize: '0.85rem' }}>
+                        <Building2 size={14} style={{ color: 'var(--accent)' }} />
+                        <span>{gymName}</span>
+                      </div>
+                    )}
+                  </div>
                 </div>
-                <div>
-                  <h3 style={{ fontSize: '1.5rem', fontWeight: 700 }}>{profile?.firstName} {profile?.lastName}</h3>
-                  <span className="badge-active" style={{ fontSize: '0.75rem', marginTop: '0.4rem', display: 'inline-block' }}>
-                    Gym Member
-                  </span>
+
+                {/* Editable Health statistics form */}
+                {isEditingStats ? (
+                  <form onSubmit={handleUpdateProfileStats} style={{ border: '1px solid var(--accent-border)', borderRadius: '8px', padding: '1.25rem', background: 'rgba(0,0,0,0.1)', display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
+                    <span style={{ fontSize: '0.85rem', fontWeight: 700, color: 'var(--accent)' }}>Edit Health Statistics</span>
+                    
+                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem' }}>
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
+                        <label style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>Height (cm)</label>
+                        <input type="number" step="0.1" required className="input-premium" value={editHeight} onChange={e => setEditHeight(e.target.value)} />
+                      </div>
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
+                        <label style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>Weight (kg)</label>
+                        <input type="number" step="0.1" required className="input-premium" value={editWeight} onChange={e => setEditWeight(e.target.value)} />
+                      </div>
+                    </div>
+
+                    <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.75rem' }}>
+                      <button type="button" className="btn-secondary" onClick={() => setIsEditingStats(false)} style={{ padding: '0.4rem 0.8rem', fontSize: '0.8rem' }}>Cancel</button>
+                      <button type="submit" className="btn-primary" style={{ padding: '0.4rem 0.8rem', fontSize: '0.8rem' }}>Save Stats</button>
+                    </div>
+                  </form>
+                ) : (
+                  <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+                    <button onClick={() => setIsEditingStats(true)} className="btn-secondary" style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', padding: '0.45rem 1rem', fontSize: '0.8rem' }}>
+                      <Edit2 size={14} /> Update Health Stats
+                    </button>
+                  </div>
+                )}
+
+                {/* Profile Details List */}
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem', borderTop: '1px solid var(--border-color)', paddingTop: '1.5rem' }}>
+                  {gymName && (
+                    <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '1px solid rgba(255,255,255,0.03)', paddingBottom: '0.75rem' }}>
+                      <span style={{ color: 'var(--text-secondary)', fontSize: '0.9rem' }}>Gym Name</span>
+                      <strong style={{ fontSize: '0.95rem', color: 'var(--accent)' }}>{gymName}</strong>
+                    </div>
+                  )}
+
+                  <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '1px solid rgba(255,255,255,0.03)', paddingBottom: '0.75rem' }}>
+                    <span style={{ color: 'var(--text-secondary)', fontSize: '0.9rem' }}>Email Address</span>
+                    <strong style={{ fontSize: '0.95rem' }}>{profile?.email}</strong>
+                  </div>
+
+                  <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '1px solid rgba(255,255,255,0.03)', paddingBottom: '0.75rem' }}>
+                    <span style={{ color: 'var(--text-secondary)', fontSize: '0.9rem' }}>Phone Number</span>
+                    <strong style={{ fontSize: '0.95rem' }}>{profile?.phoneNumber || '-'}</strong>
+                  </div>
+
+                  <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '1px solid rgba(255,255,255,0.03)', paddingBottom: '0.75rem' }}>
+                    <span style={{ color: 'var(--text-secondary)', fontSize: '0.9rem' }}>Calculated Age</span>
+                    <strong style={{ fontSize: '0.95rem' }}>{profile?.dateOfBirth ? `${calculateAge(profile.dateOfBirth)} years old` : '-'}</strong>
+                  </div>
+
+                  <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '1px solid rgba(255,255,255,0.03)', paddingBottom: '0.75rem' }}>
+                    <span style={{ color: 'var(--text-secondary)', fontSize: '0.9rem' }}>Height / Weight</span>
+                    <strong style={{ fontSize: '0.95rem' }}>{profile?.height} cm / {profile?.weight} kg</strong>
+                  </div>
+
+                  <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '1px solid rgba(255,255,255,0.03)', paddingBottom: '0.75rem' }}>
+                    <span style={{ color: 'var(--text-secondary)', fontSize: '0.9rem' }}>Body Mass Index (BMI)</span>
+                    {calculateBmi() ? (
+                      <strong style={{ fontSize: '0.95rem', color: 'var(--accent)' }}>
+                        {calculateBmi()} ({getBmiCategory(parseFloat(calculateBmi() || '0'))})
+                      </strong>
+                    ) : <strong>-</strong>}
+                  </div>
+
+                  <div style={{ display: 'flex', justifyContent: 'space-between', paddingBottom: '0.75rem' }}>
+                    <span style={{ color: 'var(--text-secondary)', fontSize: '0.9rem' }}>Membership Onboarded</span>
+                    <strong style={{ fontSize: '0.95rem' }}>{profile ? new Date(profile.joinedDate).toLocaleDateString() : '-'}</strong>
+                  </div>
                 </div>
               </div>
 
-              {/* Editable Health statistics form */}
-              {isEditingStats ? (
-                <form onSubmit={handleUpdateProfileStats} style={{ border: '1px solid var(--accent-border)', borderRadius: '8px', padding: '1.25rem', background: 'rgba(0,0,0,0.1)', display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
-                  <span style={{ fontSize: '0.85rem', fontWeight: 700, color: 'var(--accent)' }}>Edit Health Statistics</span>
-                  
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem' }}>
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
-                      <label style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>Height (cm)</label>
-                      <input type="number" step="0.1" required className="input-premium" value={editHeight} onChange={e => setEditHeight(e.target.value)} />
-                    </div>
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
-                      <label style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>Weight (kg)</label>
-                      <input type="number" step="0.1" required className="input-premium" value={editWeight} onChange={e => setEditWeight(e.target.value)} />
-                    </div>
-                  </div>
+              {/* Change Password Card */}
+              <div className="card-glass" style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem', padding: '2rem' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+                  <Lock size={20} style={{ color: 'var(--accent)' }} />
+                  <h3 style={{ fontSize: '1.1rem', fontWeight: 700 }}>Change Password</h3>
+                </div>
 
-                  <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.75rem' }}>
-                    <button type="button" className="btn-secondary" onClick={() => setIsEditingStats(false)} style={{ padding: '0.4rem 0.8rem', fontSize: '0.8rem' }}>Cancel</button>
-                    <button type="submit" className="btn-primary" style={{ padding: '0.4rem 0.8rem', fontSize: '0.8rem' }}>Save Stats</button>
+                {passwordMsg && (
+                  <div style={{ background: 'rgba(48, 209, 88, 0.1)', border: '1px solid rgba(48, 209, 88, 0.2)', padding: '0.75rem 1rem', borderRadius: '8px', color: 'var(--success)', fontSize: '0.85rem' }}>
+                    {passwordMsg}
                   </div>
-                </form>
-              ) : (
-                <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
-                  <button onClick={() => setIsEditingStats(true)} className="btn-secondary" style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', padding: '0.45rem 1rem', fontSize: '0.8rem' }}>
-                    <Edit2 size={14} /> Update Health Stats
+                )}
+                {passwordError && (
+                  <div style={{ background: 'rgba(255, 69, 58, 0.1)', border: '1px solid rgba(255, 69, 58, 0.2)', padding: '0.75rem 1rem', borderRadius: '8px', color: 'var(--error)', fontSize: '0.85rem' }}>
+                    {passwordError}
+                  </div>
+                )}
+
+                <form onSubmit={handleChangePassword} style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
+                    <label style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>Current Password</label>
+                    <input type="password" required className="input-premium" value={currentPassword} onChange={e => setCurrentPassword(e.target.value)} placeholder="Enter current password" />
+                  </div>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
+                    <label style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>New Password</label>
+                    <input type="password" required className="input-premium" value={newPassword} onChange={e => setNewPassword(e.target.value)} placeholder="Enter new password" />
+                  </div>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
+                    <label style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>Confirm New Password</label>
+                    <input type="password" required className="input-premium" value={confirmPassword} onChange={e => setConfirmPassword(e.target.value)} placeholder="Confirm new password" />
+                  </div>
+                  <button type="submit" className="btn-primary" disabled={isChangingPassword} style={{ marginTop: '0.5rem' }}>
+                    {isChangingPassword ? 'Changing...' : 'Change Password'}
                   </button>
-                </div>
-              )}
+                </form>
 
-              {/* Profile Details List */}
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem', borderTop: '1px solid var(--border-color)', paddingTop: '1.5rem' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '1px solid rgba(255,255,255,0.03)', paddingBottom: '0.75rem' }}>
-                  <span style={{ color: 'var(--text-secondary)', fontSize: '0.9rem' }}>Email Address</span>
-                  <strong style={{ fontSize: '0.95rem' }}>{profile?.email}</strong>
-                </div>
-
-                <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '1px solid rgba(255,255,255,0.03)', paddingBottom: '0.75rem' }}>
-                  <span style={{ color: 'var(--text-secondary)', fontSize: '0.9rem' }}>Phone Number</span>
-                  <strong style={{ fontSize: '0.95rem' }}>{profile?.phoneNumber || '-'}</strong>
-                </div>
-
-                <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '1px solid rgba(255,255,255,0.03)', paddingBottom: '0.75rem' }}>
-                  <span style={{ color: 'var(--text-secondary)', fontSize: '0.9rem' }}>Calculated Age</span>
-                  <strong style={{ fontSize: '0.95rem' }}>{profile?.dateOfBirth ? `${calculateAge(profile.dateOfBirth)} years old` : '-'}</strong>
-                </div>
-
-                <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '1px solid rgba(255,255,255,0.03)', paddingBottom: '0.75rem' }}>
-                  <span style={{ color: 'var(--text-secondary)', fontSize: '0.9rem' }}>Height / Weight</span>
-                  <strong style={{ fontSize: '0.95rem' }}>{profile?.height} cm / {profile?.weight} kg</strong>
-                </div>
-
-                <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '1px solid rgba(255,255,255,0.03)', paddingBottom: '0.75rem' }}>
-                  <span style={{ color: 'var(--text-secondary)', fontSize: '0.9rem' }}>Body Mass Index (BMI)</span>
-                  {calculateBmi() ? (
-                    <strong style={{ fontSize: '0.95rem', color: 'var(--accent)' }}>
-                      {calculateBmi()} ({getBmiCategory(parseFloat(calculateBmi() || '0'))})
-                    </strong>
-                  ) : <strong>-</strong>}
-                </div>
-
-                <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '1px solid rgba(255,255,255,0.03)', paddingBottom: '0.75rem' }}>
-                  <span style={{ color: 'var(--text-secondary)', fontSize: '0.9rem' }}>Membership Onboarded</span>
-                  <strong style={{ fontSize: '0.95rem' }}>{profile ? new Date(profile.joinedDate).toLocaleDateString() : '-'}</strong>
-                </div>
-
-                <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '1px solid rgba(255,255,255,0.03)', paddingBottom: '0.75rem' }}>
-                  <span style={{ color: 'var(--text-secondary)', fontSize: '0.9rem' }}>Tenant ID</span>
-                  <span style={{ fontSize: '0.8rem', fontFamily: 'monospace', color: 'var(--accent)' }}>{user?.tenantId}</span>
-                </div>
-
-                <div style={{ display: 'flex', justifyContent: 'space-between', paddingBottom: '0.75rem' }}>
-                  <span style={{ color: 'var(--text-secondary)', fontSize: '0.9rem' }}>System User Id</span>
-                  <span style={{ fontSize: '0.8rem', fontFamily: 'monospace', color: 'var(--text-secondary)' }}>{user?.id}</span>
+                {/* Gym Social - Coming Soon */}
+                <div style={{ marginTop: '1rem', borderTop: '1px solid var(--border-color)', paddingTop: '1.5rem', display: 'flex', flexDirection: 'column', gap: '0.75rem', opacity: 0.5 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                    <Building2 size={18} style={{ color: 'var(--accent)' }} />
+                    <span style={{ fontWeight: 700, fontSize: '0.95rem' }}>Gym Social Profile</span>
+                    <span style={{ fontSize: '0.7rem', background: 'var(--accent-muted)', color: 'var(--accent)', padding: '0.15rem 0.5rem', borderRadius: '12px', fontWeight: 600 }}>Coming Soon</span>
+                  </div>
+                  <p style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
+                    Follow gym members, post updates, and interact with your gym community — like an Instagram for your gym!
+                  </p>
                 </div>
               </div>
             </motion.div>

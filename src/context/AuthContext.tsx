@@ -1,6 +1,6 @@
 'use client';
 
-import React, { createContext, useContext, useState, useEffect } from 'react';
+import React, { createContext, useContext, useState, useLayoutEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { api } from '@/services/api';
 
@@ -68,18 +68,27 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setIsAuthenticated(true);
   };
 
-  useEffect(() => {
-    const initAuth = () => {
-      const token = localStorage.getItem('accessToken');
-      if (token) {
+  // useLayoutEffect runs synchronously before the browser paints.
+  // This prevents any flash of unauthenticated content on protected pages.
+  useLayoutEffect(() => {
+    const token = localStorage.getItem('accessToken');
+    if (token) {
+      // Check if token is expired
+      const payload = decodeJwt(token);
+      if (payload && payload.exp) {
+        const isExpired = Date.now() >= payload.exp * 1000;
+        if (!isExpired) {
+          setUserFromToken(token);
+        } else {
+          // Token expired — clear storage
+          localStorage.removeItem('accessToken');
+          localStorage.removeItem('refreshToken');
+        }
+      } else {
         setUserFromToken(token);
       }
-      setIsLoading(false);
-    };
-
-    if (typeof window !== 'undefined') {
-      initAuth();
     }
+    setIsLoading(false);
   }, []);
 
   const login = async (email: string, password: string) => {
