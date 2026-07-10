@@ -79,6 +79,7 @@ export default function MemberDashboard() {
 
   // Gym Name State
   const [gymName, setGymName] = useState<string>('');
+  const [gymLogoUrl, setGymLogoUrl] = useState<string>('');
 
   // Change Password States
   const [currentPassword, setCurrentPassword] = useState('');
@@ -151,8 +152,10 @@ export default function MemberDashboard() {
     try {
       const res = await api.get('/api/Tenants/my-gym');
       setGymName(res.data.data.name || 'My Gym');
+      setGymLogoUrl(res.data.data.logoUrl || '');
     } catch {
       setGymName('My Gym');
+      setGymLogoUrl('');
     }
   };
 
@@ -504,25 +507,26 @@ export default function MemberDashboard() {
         top: 0,
         zIndex: 10
       }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
-          <div style={{ background: 'var(--accent)', borderRadius: '6px', padding: '0.35rem', display: 'flex' }}>
-            <Dumbbell size={18} style={{ color: '#000000' }} />
+        <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
+          <div style={{
+            width: '56px',
+            height: '56px',
+            borderRadius: '16px',
+            overflow: 'hidden',
+            display: 'grid',
+            placeItems: 'center',
+            background: 'var(--accent)'
+          }}>
+            {gymLogoUrl ? (
+              <img src={gymLogoUrl} alt="Gym logo" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+            ) : (
+              <Dumbbell size={22} style={{ color: '#000000' }} />
+            )}
           </div>
-          <span style={{ fontWeight: 700, fontSize: '1.2rem', letterSpacing: '-0.04em' }}>
-            Gym<span style={{ color: 'var(--accent)' }}>Co</span>
-          </span>
-        </div>
-
-        <div style={{ display: 'flex', alignItems: 'center', gap: '1.5rem' }}>
-          <span style={{ fontSize: '0.9rem', color: 'var(--text-secondary)' }} className="desktop-nav">
-            Welcome, <strong style={{ color: '#FFFFFF' }}>{user?.firstName}</strong>
-          </span>
-          <button 
-            onClick={logout} 
-            style={{
-              background: 'transparent',
-              border: '1px solid var(--border-color)',
-              color: 'var(--text-secondary)',
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.15rem' }}>
+            <span style={{ fontWeight: 700, fontSize: '1.2rem', letterSpacing: '-0.04em' }}>{gymName}</span>
+            <span style={{ fontSize: '0.85rem', color: 'var(--text-secondary)' }}>Member dashboard</span>
+          </div>
               borderRadius: '6px',
               padding: '0.45rem 1rem',
               fontSize: '0.85rem',
@@ -541,52 +545,117 @@ export default function MemberDashboard() {
       </header>
 
       {/* Main Workspace */}
-      <main className="section-container" style={{ flexGrow: 1, padding: '2rem 1.5rem', display: 'flex', flexDirection: 'column', gap: '2rem' }}>
-        
-        {/* Navigation Tabs (Mobile optimized) */}
-        <div style={{ 
-          display: 'flex', 
-          gap: '0.5rem', 
-          borderBottom: '1px solid var(--border-color)', 
-          paddingBottom: '0.1rem',
-          overflowX: 'auto' 
-        }}>
-          {(['overview', 'workouts', 'profile'] as const).map((tab) => (
-            <button
-              key={tab}
-              onClick={() => setActiveTab(tab)}
-              style={{
-                background: 'transparent',
-                border: 'none',
-                color: activeTab === tab ? 'var(--accent)' : 'var(--text-secondary)',
-                borderBottom: activeTab === tab ? '2px solid var(--accent)' : '2px solid transparent',
-                padding: '0.75rem 1.25rem',
-                fontSize: '0.95rem',
-                fontWeight: 600,
-                cursor: 'pointer',
-                transition: 'var(--transition)',
-                textTransform: 'capitalize',
-                whiteSpace: 'nowrap'
-              }}
-            >
-              {tab}
-            </button>
-          ))}
+      <main className="section-container" style={{ flexGrow: 1, padding: '2rem 1.5rem' }}>
+        <div className="member-dashboard-layout">
+          <aside className="member-sidebar card-glass" style={{ padding: '1.5rem' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.9rem', marginBottom: '1.5rem' }}>
+              <div style={{
+                width: '48px',
+                height: '48px',
+                borderRadius: '14px',
+                overflow: 'hidden',
+                display: 'grid',
+                placeItems: 'center',
+                background: 'var(--accent)'
+              }}>
+                {gymLogoUrl ? (
+                  <img src={gymLogoUrl} alt="Gym logo" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                ) : (
+                  <Dumbbell size={20} style={{ color: '#000000' }} />
+                )}
+              </div>
+              <div>
+                <div style={{ fontSize: '0.95rem', fontWeight: 700 }}>{gymName}</div>
+                <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>Official gym tenant</div>
+              </div>
+            </div>
+
+            <nav style={{ display: 'grid', gap: '0.65rem', marginBottom: '1.5rem' }}>
+              {(['overview', 'workouts', 'profile'] as const).map((tab) => (
+                <button
+                  key={tab}
+                  onClick={() => setActiveTab(tab)}
+                  style={{
+                    width: '100%',
+                    textAlign: 'left',
+                    border: '1px solid rgba(255,255,255,0.08)',
+                    borderRadius: '12px',
+                    background: activeTab === tab ? 'rgba(235, 245, 91, 0.12)' : 'transparent',
+                    color: activeTab === tab ? '#FFFFFF' : 'var(--text-secondary)',
+                    padding: '0.9rem 1rem',
+                    fontWeight: 700,
+                    cursor: 'pointer',
+                    transition: 'var(--transition)'
+                  }}
+                >
+                  {tab.charAt(0).toUpperCase() + tab.slice(1)}
+                </button>
+              ))}
+            </nav>
+
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', gap: '1rem', flexWrap: 'wrap' }}>
+                <div style={{ minWidth: '120px' }}>
+                  <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: '0.4rem' }}>Visits</div>
+                  <div style={{ fontSize: '1.35rem', fontWeight: 700, color: 'var(--accent)' }}>{attendance.length}</div>
+                </div>
+                <div style={{ minWidth: '120px' }}>
+                  <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: '0.4rem' }}>Payments</div>
+                  <div style={{ fontSize: '1.35rem', fontWeight: 700, color: 'var(--success)' }}>{payments.length}</div>
+                </div>
+              </div>
+              <div style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', lineHeight: 1.5 }}>
+                Use this dashboard to check in, follow your workouts, and update wellness stats in a mobile-friendly layout.
+              </div>
+            </div>
+          </aside>
+
+          <section style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
+            <div style={{ 
+              display: 'flex', 
+              gap: '0.5rem', 
+              borderBottom: '1px solid var(--border-color)', 
+              paddingBottom: '0.1rem',
+              overflowX: 'auto' 
+            }}>
+              {(['overview', 'workouts', 'profile'] as const).map((tab) => (
+                <button
+                  key={tab}
+                  onClick={() => setActiveTab(tab)}
+                  style={{
+                    background: 'transparent',
+                    border: 'none',
+                    color: activeTab === tab ? 'var(--accent)' : 'var(--text-secondary)',
+                    borderBottom: activeTab === tab ? '2px solid var(--accent)' : '2px solid transparent',
+                    padding: '0.75rem 1.25rem',
+                    fontSize: '0.95rem',
+                    fontWeight: 600,
+                    cursor: 'pointer',
+                    transition: 'var(--transition)',
+                    textTransform: 'capitalize',
+                    whiteSpace: 'nowrap'
+                  }}
+                >
+                  {tab}
+                </button>
+              ))}
+            </div>
+
+            {errorMsg && (
+              <div style={{ background: 'rgba(255, 69, 58, 0.1)', border: '1px solid rgba(255, 69, 58, 0.2)', padding: '0.75rem 1rem', borderRadius: '8px', color: 'var(--error)', fontSize: '0.85rem' }}>
+                {errorMsg}
+              </div>
+            )}
+
+            {saveSuccessMsg && (
+              <div style={{ background: 'rgba(48, 209, 88, 0.1)', border: '1px solid rgba(48, 209, 88, 0.2)', padding: '0.75rem 1rem', borderRadius: '8px', color: 'var(--success)', fontSize: '0.85rem' }}>
+                {saveSuccessMsg}
+              </div>
+            )}
+
+            {/* Workspace Panels */}
+          </section>
         </div>
-
-        {errorMsg && (
-          <div style={{ background: 'rgba(255, 69, 58, 0.1)', border: '1px solid rgba(255, 69, 58, 0.2)', padding: '0.75rem 1rem', borderRadius: '8px', color: 'var(--error)', fontSize: '0.85rem' }}>
-            {errorMsg}
-          </div>
-        )}
-
-        {saveSuccessMsg && (
-          <div style={{ background: 'rgba(48, 209, 88, 0.1)', border: '1px solid rgba(48, 209, 88, 0.2)', padding: '0.75rem 1rem', borderRadius: '8px', color: 'var(--success)', fontSize: '0.85rem' }}>
-            {saveSuccessMsg}
-          </div>
-        )}
-
-        {/* Workspace Panels */}
         <AnimatePresence mode="wait">
           {activeTab === 'overview' && (
             <motion.div

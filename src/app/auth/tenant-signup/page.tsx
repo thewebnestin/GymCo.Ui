@@ -12,6 +12,7 @@ export default function TenantSignupPage() {
   const [step, setStep] = useState(1);
   const [gymName, setGymName] = useState('');
   const [subdomain, setSubdomain] = useState('');
+  const [logoUrl, setLogoUrl] = useState('');
   
   // Owner Credentials (Step 2)
   const [firstName, setFirstName] = useState('');
@@ -67,7 +68,8 @@ export default function TenantSignupPage() {
         adminEmail: email,
         adminPassword: password,
         adminFirstName: firstName,
-        adminLastName: lastName
+        adminLastName: lastName,
+        logoUrl: logoUrl.trim() || null
       });
 
       // Automatically log the new Tenant Admin in using AuthContext
@@ -224,6 +226,22 @@ export default function TenantSignupPage() {
                       .gymco.com
                     </span>
                   </div>
+                </div>
+
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
+                  <label style={{ fontSize: '0.8rem', fontWeight: 600, color: 'var(--text-secondary)' }}>
+                    Brand Logo URL (optional)
+                  </label>
+                  <input
+                    type="url"
+                    className="input-premium"
+                    placeholder="https://example.com/logo.png"
+                    value={logoUrl}
+                    onChange={(e) => setLogoUrl(e.target.value)}
+                  />
+                  <span style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
+                    Add a logo URL to customize your gym branding.
+                  </span>
                 </div>
 
                 <button 

@@ -67,6 +67,12 @@ export default function AdminDashboard() {
   const [showCheckInForm, setShowCheckInForm] = useState(false);
   const [checkInMemberId, setCheckInMemberId] = useState('');
 
+  const [tenantName, setTenantName] = useState('');
+  const [tenantLogoUrl, setTenantLogoUrl] = useState('');
+  const [brandingMsg, setBrandingMsg] = useState('');
+  const [brandingError, setBrandingError] = useState('');
+  const [isSavingBranding, setIsSavingBranding] = useState(false);
+
   // Payment Form State
   const [showPaymentForm, setShowPaymentForm] = useState(false);
   const [paymentMemberId, setPaymentMemberId] = useState('');
@@ -127,8 +133,41 @@ export default function AdminDashboard() {
   useEffect(() => {
     if (user) {
       fetchData();
+      fetchTenantBranding();
     }
   }, [activeTab, user]);
+
+  const fetchTenantBranding = async () => {
+    try {
+      const response = await api.get('/api/Tenants/my-gym');
+      setTenantName(response.data.data.name || '');
+      setTenantLogoUrl(response.data.data.logoUrl || '');
+    } catch {
+      setTenantName('');
+      setTenantLogoUrl('');
+    }
+  };
+
+  const handleUpdateBranding = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setBrandingMsg('');
+    setBrandingError('');
+    setIsSavingBranding(true);
+
+    try {
+      const payload: { name?: string; logoUrl?: string } = {};
+      if (tenantName.trim()) payload.name = tenantName.trim();
+      if (tenantLogoUrl.trim()) payload.logoUrl = tenantLogoUrl.trim();
+
+      await api.put('/api/Tenants/my-gym', payload);
+      setBrandingMsg('Gym branding updated successfully.');
+      fetchTenantBranding();
+    } catch (err: any) {
+      setBrandingError(err.response?.data?.message || 'Failed to update gym branding.');
+    } finally {
+      setIsSavingBranding(false);
+    }
+  };
 
   // Load members list once for check-in / payment selection helpers
   const [allMembersCache, setAllMembersCache] = useState<MemberDto[]>([]);
@@ -258,13 +297,30 @@ export default function AdminDashboard() {
         top: 0,
         zIndex: 10
       }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
-          <div style={{ background: 'var(--accent)', borderRadius: '6px', padding: '0.35rem', display: 'flex' }}>
-            <Dumbbell size={18} style={{ color: '#000000' }} />
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+          <div style={{
+            width: '44px',
+            height: '44px',
+            borderRadius: '14px',
+            overflow: 'hidden',
+            display: 'grid',
+            placeItems: 'center',
+            background: 'var(--accent)'
+          }}>
+            {tenantLogoUrl ? (
+              <img src={tenantLogoUrl} alt="Gym logo" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+            ) : (
+              <Dumbbell size={18} style={{ color: '#000000' }} />
+            )}
           </div>
-          <span style={{ fontWeight: 700, fontSize: '1.2rem', letterSpacing: '-0.04em' }}>
-            Gym<span style={{ color: 'var(--accent)' }}>Co</span> Admin
-          </span>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.1rem' }}>
+            <span style={{ fontWeight: 700, fontSize: '1.1rem', letterSpacing: '-0.04em' }}>
+              {tenantName ? `${tenantName} Admin` : 'GymCo Admin'}
+            </span>
+            <span style={{ fontSize: '0.82rem', color: 'var(--text-secondary)' }}>
+              {tenantName ? 'Tenant dashboard' : 'Manage tenant branding'}
+            </span>
+          </div>
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: '1.5rem' }}>
@@ -654,7 +710,7 @@ export default function AdminDashboard() {
               padding: '2.5rem 2rem'
             }}
           >
-            <div style={{ display: 'flex', alignItems: 'center', gap: '1.5rem' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '1.5rem', flexWrap: 'wrap' }}>
               <div style={{
                 background: 'var(--accent)',
                 borderRadius: '50%',
@@ -668,11 +724,60 @@ export default function AdminDashboard() {
                 <UserIcon size={36} style={{ color: '#000000' }} />
               </div>
               <div>
-                <h3 style={{ fontSize: '1.5rem', fontWeight: 700 }}>{user?.firstName} {user?.lastName}</h3>
+                <h3 style={{ fontSize: '1.5rem', fontWeight: 700, margin: 0 }}>{user?.firstName} {user?.lastName}</h3>
                 <span className="badge-active" style={{ fontSize: '0.75rem', marginTop: '0.4rem', display: 'inline-block' }}>
                   Gym Administrator
                 </span>
               </div>
+            </div>
+
+            <div className="card-glass" style={{ display: 'flex', flexDirection: 'column', gap: '1rem', padding: '1.5rem' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+                <div style={{
+                  width: '42px',
+                  height: '42px',
+                  borderRadius: '12px',
+                  overflow: 'hidden',
+                  display: 'grid',
+                  placeItems: 'center',
+                  background: 'var(--accent)'
+                }}>
+                  {tenantLogoUrl ? (
+                    <img src={tenantLogoUrl} alt="Gym branding" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                  ) : (
+                    <Dumbbell size={20} style={{ color: '#000000' }} />
+                  )}
+                </div>
+                <div>
+                  <h4 style={{ fontSize: '1.05rem', fontWeight: 700, margin: 0 }}>Gym Branding</h4>
+                  <p style={{ margin: 0, fontSize: '0.85rem', color: 'var(--text-secondary)' }}>Update the tenant name and logo URL used across member-facing pages.</p>
+                </div>
+              </div>
+
+              {brandingMsg && (
+                <div style={{ background: 'rgba(48, 209, 88, 0.1)', border: '1px solid rgba(48, 209, 88, 0.2)', padding: '0.75rem 1rem', borderRadius: '8px', color: 'var(--success)', fontSize: '0.85rem' }}>
+                  {brandingMsg}
+                </div>
+              )}
+              {brandingError && (
+                <div style={{ background: 'rgba(255, 69, 58, 0.1)', border: '1px solid rgba(255, 69, 58, 0.2)', padding: '0.75rem 1rem', borderRadius: '8px', color: 'var(--error)', fontSize: '0.85rem' }}>
+                  {brandingError}
+                </div>
+              )}
+
+              <form onSubmit={handleUpdateBranding} style={{ display: 'grid', gap: '1rem' }}>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
+                  <label style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>Gym Name</label>
+                  <input type="text" className="input-premium" value={tenantName} onChange={e => setTenantName(e.target.value)} placeholder="Enter gym name" />
+                </div>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
+                  <label style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>Logo URL</label>
+                  <input type="url" className="input-premium" value={tenantLogoUrl} onChange={e => setTenantLogoUrl(e.target.value)} placeholder="https://example.com/logo.png" />
+                </div>
+                <button type="submit" className="btn-primary" disabled={isSavingBranding} style={{ width: 'fit-content' }}>
+                  {isSavingBranding ? 'Saving...' : 'Update Branding'}
+                </button>
+              </form>
             </div>
 
             <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem', borderTop: '1px solid var(--border-color)', paddingTop: '1.5rem' }}>

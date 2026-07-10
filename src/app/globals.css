@@ -214,6 +214,17 @@ html.lenis {
 }
 
 /* Responsive Grid & Layout Utilities */
+.member-dashboard-layout {
+  display: grid;
+  grid-template-columns: minmax(260px, 320px) 1fr;
+  gap: 1.75rem;
+  align-items: flex-start;
+}
+
+.member-sidebar {
+  min-width: 0;
+}
+
 .dashboard-grid {
   display: grid;
   grid-template-columns: 1.3fr 1fr;
