@@ -527,6 +527,18 @@ export default function MemberDashboard() {
             <span style={{ fontWeight: 700, fontSize: '1.2rem', letterSpacing: '-0.04em' }}>{gymName}</span>
             <span style={{ fontSize: '0.85rem', color: 'var(--text-secondary)' }}>Member dashboard</span>
           </div>
+        </div>
+
+        <div style={{ display: 'flex', alignItems: 'center', gap: '1.5rem' }}>
+          <span style={{ fontSize: '0.9rem', color: 'var(--text-secondary)' }} className="desktop-nav">
+            Logged in: <strong style={{ color: '#FFFFFF' }}>{user?.firstName}</strong>
+          </span>
+          <button
+            onClick={logout}
+            style={{
+              background: 'transparent',
+              border: '1px solid var(--border-color)',
+              color: 'var(--text-secondary)',
               borderRadius: '6px',
               padding: '0.45rem 1rem',
               fontSize: '0.85rem',
