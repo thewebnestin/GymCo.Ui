@@ -4,9 +4,15 @@ import React, { useEffect, useState, useRef } from 'react';
 import { useAuth } from '@/context/AuthContext';
 import { api } from '@/services/api';
 import { 
-  Dumbbell, LogOut, Calendar as CalendarIcon, DollarSign, Activity, CreditCard, Clock, Plus, Trash2, CheckCircle2, Circle, X, User as UserIcon, Edit2, Play, Pause, RotateCcw, FastForward, Lock, Building2
+  Dumbbell, LogOut, Calendar as CalendarIcon, DollarSign, Activity, CreditCard, Clock, Plus, Trash2, CheckCircle2, Circle, X, User as UserIcon, Edit2, Play, Pause, RotateCcw, FastForward, Lock, Building2, Eye, EyeOff, Settings, AlertCircle, Info
 } from 'lucide-react';
-import { motion, AnimatePresence } from 'framer-motion';
+import gsap from 'gsap';
+
+interface Toast {
+  id: string;
+  message: string;
+  type: 'success' | 'error' | 'info';
+}
 
 interface MemberProfileDto {
   id: string;
@@ -71,11 +77,27 @@ export default function MemberDashboard() {
   const [attendance, setAttendance] = useState<AttendanceDto[]>([]);
   const [payments, setPayments] = useState<PaymentDto[]>([]);
   
-  // Edit Profile Stats States
+  // Edit Profile States
   const [isEditingStats, setIsEditingStats] = useState(false);
+  const [editFirstName, setEditFirstName] = useState('');
+  const [editLastName, setEditLastName] = useState('');
+  const [editPhoneNumber, setEditPhoneNumber] = useState('');
+  const [editDateOfBirth, setEditDateOfBirth] = useState('');
   const [editHeight, setEditHeight] = useState('');
   const [editWeight, setEditWeight] = useState('');
-  const [saveSuccessMsg, setSaveSuccessMsg] = useState('');
+
+  // Settings Modal State
+  const [showSettingsModal, setShowSettingsModal] = useState(false);
+
+  // Toast System State
+  const [toasts, setToasts] = useState<Toast[]>([]);
+  const showToast = (message: string, type: 'success' | 'error' | 'info' = 'success') => {
+    const id = Math.random().toString(36).substring(2, 9);
+    setToasts(prev => [...prev, { id, message, type }]);
+    setTimeout(() => {
+      setToasts(prev => prev.filter(t => t.id !== id));
+    }, 4000);
+  };
 
   // Gym Name State
   const [gymName, setGymName] = useState<string>('');
@@ -85,9 +107,10 @@ export default function MemberDashboard() {
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
-  const [passwordMsg, setPasswordMsg] = useState('');
-  const [passwordError, setPasswordError] = useState('');
   const [isChangingPassword, setIsChangingPassword] = useState(false);
+  const [showCurrentPassword, setShowCurrentPassword] = useState(false);
+  const [showNewPassword, setShowNewPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   
   // Workouts State (Weekly Program)
   const [weeklyProgram, setWeeklyProgram] = useState<DailyWorkout[]>([]);
@@ -97,6 +120,7 @@ export default function MemberDashboard() {
   const [workoutSeconds, setWorkoutSeconds] = useState(0);
   const [isTimerRunning, setIsTimerRunning] = useState(false);
   const timerRef = useRef<NodeJS.Timeout | null>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
 
   // UI & Loading States
   const [isLoading, setIsLoading] = useState(true);
@@ -168,6 +192,10 @@ export default function MemberDashboard() {
       const profileResponse = await api.get('/api/Members/profile');
       const memberProfile: MemberProfileDto = profileResponse.data.data;
       setProfile(memberProfile);
+      setEditFirstName(memberProfile.firstName || '');
+      setEditLastName(memberProfile.lastName || '');
+      setEditPhoneNumber(memberProfile.phoneNumber || '');
+      setEditDateOfBirth(memberProfile.dateOfBirth ? memberProfile.dateOfBirth.split('T')[0] : '');
       setEditHeight(memberProfile.height?.toString() || '');
       setEditWeight(memberProfile.weight?.toString() || '');
 
@@ -275,6 +303,18 @@ export default function MemberDashboard() {
     };
   }, [isTimerRunning]);
 
+  // GSAP Tab Panel Animation Trigger
+  useEffect(() => {
+    if (panelRef.current) {
+      gsap.killTweensOf(panelRef.current);
+      gsap.fromTo(
+        panelRef.current,
+        { opacity: 0, y: 15 },
+        { opacity: 1, y: 0, duration: 0.35, ease: 'power2.out' }
+      );
+    }
+  }, [activeTab]);
+
   const formatStopwatch = (totalSecs: number) => {
     const hrs = Math.floor(totalSecs / 3600).toString().padStart(2, '0');
     const mins = Math.floor((totalSecs % 3600) / 60).toString().padStart(2, '0');
@@ -285,36 +325,37 @@ export default function MemberDashboard() {
   // Action: Check-in member directly
   const handleCheckIn = async () => {
     if (!profile) return;
-    setErrorMsg('');
     try {
       const response = await api.post('/api/Attendance/checkin', {
         memberId: profile.id
       });
       const newSession = response.data.data;
       setActiveSession(newSession);
+      showToast('Checked into the gym successfully!', 'success');
       fetchMemberDetails();
     } catch (err: any) {
-      setErrorMsg(err.response?.data?.message || 'Check-in failed.');
+      showToast(err.response?.data?.message || 'Check-in failed.', 'error');
     }
   };
 
   // Action: Check-out member directly
   const handleCheckOut = async () => {
     if (!activeSession) return;
-    setErrorMsg('');
     try {
       await api.post(`/api/Attendance/checkout/${activeSession.id}`);
       setActiveSession(null);
       setSessionDuration('00:00:00');
+      showToast('Checked out of the gym successfully!', 'success');
       fetchMemberDetails();
     } catch (err: any) {
       // If already checked out, clear the stale session and refresh
       if (err.response?.data?.message?.includes('already checked out')) {
         setActiveSession(null);
         setSessionDuration('00:00:00');
+        showToast('Session already checked out.', 'info');
         fetchMemberDetails();
       } else {
-        setErrorMsg(err.response?.data?.message || 'Check-out failed.');
+        showToast(err.response?.data?.message || 'Check-out failed.', 'error');
       }
     }
   };
@@ -322,15 +363,13 @@ export default function MemberDashboard() {
   // Action: Change Password
   const handleChangePassword = async (e: React.FormEvent) => {
     e.preventDefault();
-    setPasswordMsg('');
-    setPasswordError('');
 
     if (newPassword !== confirmPassword) {
-      setPasswordError('New password and confirmation do not match.');
+      showToast('New password and confirmation do not match.', 'error');
       return;
     }
     if (newPassword.length < 6) {
-      setPasswordError('New password must be at least 6 characters.');
+      showToast('New password must be at least 6 characters.', 'error');
       return;
     }
 
@@ -340,39 +379,38 @@ export default function MemberDashboard() {
         currentPassword,
         newPassword
       });
-      setPasswordMsg('Password changed successfully!');
+      showToast('Password changed successfully!', 'success');
       setCurrentPassword('');
       setNewPassword('');
       setConfirmPassword('');
+      setShowSettingsModal(false);
     } catch (err: any) {
-      setPasswordError(err.response?.data?.message || 'Failed to change password.');
+      showToast(err.response?.data?.message || 'Failed to change password.', 'error');
     } finally {
       setIsChangingPassword(false);
     }
   };
 
-  // Action: Save updated Height and Weight profile records
+  // Action: Save updated profile records
   const handleUpdateProfileStats = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!profile) return;
-    setSaveSuccessMsg('');
-    setErrorMsg('');
     try {
       await api.put(`/api/Members/${profile.id}`, {
-        firstName: profile.firstName,
-        lastName: profile.lastName,
+        firstName: editFirstName,
+        lastName: editLastName,
         email: profile.email,
-        phoneNumber: profile.phoneNumber,
-        dateOfBirth: profile.dateOfBirth,
+        phoneNumber: editPhoneNumber,
+        dateOfBirth: editDateOfBirth,
         status: profile.status,
         height: parseFloat(editHeight) || 0,
         weight: parseFloat(editWeight) || 0
       });
-      setSaveSuccessMsg('Health stats updated successfully!');
+      showToast('Profile details updated successfully!', 'success');
       setIsEditingStats(false);
       fetchMemberDetails();
     } catch (err: any) {
-      setErrorMsg(err.response?.data?.message || 'Failed to update stats.');
+      showToast(err.response?.data?.message || 'Failed to update profile.', 'error');
     }
   };
 
@@ -407,6 +445,7 @@ export default function MemberDashboard() {
       return d;
     });
     saveWeeklyProgram(updated);
+    showToast(`Day routine marked as ${status}!`, 'info');
   };
 
   // Action: Add set definition to builder
@@ -453,6 +492,7 @@ export default function MemberDashboard() {
     setNewSubworkoutName('');
     setSetsInput([{ setNumber: 1, reps: 12, weight: 60 }]);
     setShowRoutineForm(false);
+    showToast('Exercise routine saved successfully!', 'success');
   };
 
   // Action: Delete Subworkout
@@ -467,6 +507,7 @@ export default function MemberDashboard() {
       return d;
     });
     saveWeeklyProgram(updated);
+    showToast('Exercise routine deleted.', 'info');
   };
 
   // Calendar parameters generator
@@ -496,60 +537,35 @@ export default function MemberDashboard() {
       flexDirection: 'column'
     }}>
       {/* Member Header */}
-      <header style={{
-        background: 'var(--bg-secondary)',
-        borderBottom: '1px solid var(--border-color)',
-        padding: '1.25rem 2.5rem',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'space-between',
-        position: 'sticky',
-        top: 0,
-        zIndex: 10
-      }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
-          <div style={{
-            width: '56px',
-            height: '56px',
-            borderRadius: '16px',
-            overflow: 'hidden',
-            display: 'grid',
-            placeItems: 'center',
-            background: 'var(--accent)'
-          }}>
+      <header className="sticky top-0 z-10 flex items-center justify-between border-b border-[rgba(255,255,255,0.08)] bg-[#121212] px-6 md:px-10 py-4 md:py-5">
+        <div className="flex items-center gap-4">
+          <div className="w-12 h-12 md:w-14 md:h-14 rounded-2xl overflow-hidden grid place-items-center bg-[var(--accent)]">
             {gymLogoUrl ? (
-              <img src={gymLogoUrl} alt="Gym logo" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+              <img src={gymLogoUrl} alt="Gym logo" className="w-full h-full object-cover" />
             ) : (
-              <Dumbbell size={22} style={{ color: '#000000' }} />
+              <Dumbbell size={22} className="text-[#000000]" />
             )}
           </div>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.15rem' }}>
-            <span style={{ fontWeight: 700, fontSize: '1.2rem', letterSpacing: '-0.04em' }}>{gymName}</span>
-            <span style={{ fontSize: '0.85rem', color: 'var(--text-secondary)' }}>Member dashboard</span>
+          <div className="flex flex-col gap-0.5">
+            <span className="font-bold text-lg md:text-xl tracking-tight text-white">{gymName}</span>
+            <span className="text-xs md:text-sm text-[var(--text-secondary)]">Member dashboard</span>
           </div>
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: '1.5rem' }}>
-          <span style={{ fontSize: '0.9rem', color: 'var(--text-secondary)' }} className="desktop-nav">
-            Logged in: <strong style={{ color: '#FFFFFF' }}>{user?.firstName}</strong>
+        <div className="flex items-center gap-4 md:gap-6">
+          <span className="text-sm text-[var(--text-secondary)] hidden md:inline-block">
+            Logged in: <strong className="text-white">{user?.firstName}</strong>
           </span>
           <button
+            onClick={() => setShowSettingsModal(true)}
+            className="bg-transparent border border-[rgba(255,255,255,0.08)] text-[var(--text-secondary)] hover:text-white rounded-md p-2 flex items-center justify-center cursor-pointer transition-all duration-300"
+            title="Account Settings"
+          >
+            <Settings size={18} />
+          </button>
+          <button
             onClick={logout}
-            style={{
-              background: 'transparent',
-              border: '1px solid var(--border-color)',
-              color: 'var(--text-secondary)',
-              borderRadius: '6px',
-              padding: '0.45rem 1rem',
-              fontSize: '0.85rem',
-              display: 'flex',
-              alignItems: 'center',
-              gap: '0.5rem',
-              cursor: 'pointer',
-              transition: 'var(--transition)'
-            }}
-            onMouseEnter={(e) => { e.currentTarget.style.color = '#FFFFFF'; e.currentTarget.style.borderColor = 'var(--error)'; }}
-            onMouseLeave={(e) => { e.currentTarget.style.color = 'var(--text-secondary)'; e.currentTarget.style.borderColor = 'var(--border-color)'; }}
+            className="bg-transparent border border-[rgba(255,255,255,0.08)] text-[var(--text-secondary)] hover:text-white hover:border-[var(--error)] rounded-md px-4 py-2 text-xs md:text-sm flex items-center gap-2 cursor-pointer transition-all duration-300"
           >
             <LogOut size={16} /> Logout
           </button>
@@ -557,96 +573,59 @@ export default function MemberDashboard() {
       </header>
 
       {/* Main Workspace */}
-      <main className="section-container" style={{ flexGrow: 1, padding: '2rem 1.5rem' }}>
-        <div className="member-dashboard-layout">
-          <aside className="member-sidebar card-glass" style={{ padding: '1.5rem' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.9rem', marginBottom: '1.5rem' }}>
-              <div style={{
-                width: '48px',
-                height: '48px',
-                borderRadius: '14px',
-                overflow: 'hidden',
-                display: 'grid',
-                placeItems: 'center',
-                background: 'var(--accent)'
-              }}>
+      <main className="mx-auto max-w-[1200px] w-full flex-grow px-4 md:px-6 py-6 md:py-8">
+        <div className="grid grid-cols-1 md:grid-cols-[280px_1fr] gap-6 md:gap-7 items-start">
+          <aside className="bg-[#121212]/70 backdrop-blur-md border border-[rgba(255,255,255,0.08)] hover:border-[rgba(235,245,91,0.15)] rounded-xl p-6 transition-all duration-300 hidden md:block w-full">
+            <div className="flex items-center gap-3 mb-6">
+              <div className="w-12 h-12 rounded-xl overflow-hidden grid place-items-center bg-[var(--accent)]">
                 {gymLogoUrl ? (
-                  <img src={gymLogoUrl} alt="Gym logo" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                  <img src={gymLogoUrl} alt="Gym logo" className="w-full h-full object-cover" />
                 ) : (
-                  <Dumbbell size={20} style={{ color: '#000000' }} />
+                  <Dumbbell size={20} className="text-[#000000]" />
                 )}
               </div>
               <div>
-                <div style={{ fontSize: '0.95rem', fontWeight: 700 }}>{gymName}</div>
-                <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>Official gym tenant</div>
+                <div className="text-sm font-bold text-white">{gymName}</div>
+                <div className="text-xs text-[var(--text-secondary)]">Official gym tenant</div>
               </div>
             </div>
 
-            <nav style={{ display: 'grid', gap: '0.65rem', marginBottom: '1.5rem' }}>
+            <nav className="grid gap-2.5 mb-6">
               {(['overview', 'workouts', 'profile'] as const).map((tab) => (
                 <button
                   key={tab}
                   onClick={() => setActiveTab(tab)}
-                  style={{
-                    width: '100%',
-                    textAlign: 'left',
-                    border: '1px solid rgba(255,255,255,0.08)',
-                    borderRadius: '12px',
-                    background: activeTab === tab ? 'rgba(235, 245, 91, 0.12)' : 'transparent',
-                    color: activeTab === tab ? '#FFFFFF' : 'var(--text-secondary)',
-                    padding: '0.9rem 1rem',
-                    fontWeight: 700,
-                    cursor: 'pointer',
-                    transition: 'var(--transition)'
-                  }}
+                  className={`w-full text-left border border-[rgba(255,255,255,0.08)] rounded-xl py-3 px-4 font-bold text-sm cursor-pointer transition-all duration-300 ${activeTab === tab ? 'bg-[var(--accent)]/15 text-white border-[rgba(235,245,91,0.25)]' : 'bg-transparent text-[var(--text-secondary)] hover:text-white hover:bg-white/[0.02]'}`}
                 >
                   {tab.charAt(0).toUpperCase() + tab.slice(1)}
                 </button>
               ))}
             </nav>
 
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', gap: '1rem', flexWrap: 'wrap' }}>
-                <div style={{ minWidth: '120px' }}>
-                  <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: '0.4rem' }}>Visits</div>
-                  <div style={{ fontSize: '1.35rem', fontWeight: 700, color: 'var(--accent)' }}>{attendance.length}</div>
+            <div className="flex flex-col gap-4">
+              <div className="flex justify-between gap-4 flex-wrap">
+                <div className="min-w-[100px]">
+                  <div className="text-[10px] text-[var(--text-secondary)] uppercase tracking-wider mb-1 font-semibold">Visits</div>
+                  <div className="text-xl font-bold text-[var(--accent)]">{attendance.length}</div>
                 </div>
-                <div style={{ minWidth: '120px' }}>
-                  <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: '0.4rem' }}>Payments</div>
-                  <div style={{ fontSize: '1.35rem', fontWeight: 700, color: 'var(--success)' }}>{payments.length}</div>
+                <div className="min-w-[100px]">
+                  <div className="text-[10px] text-[var(--text-secondary)] uppercase tracking-wider mb-1 font-semibold">Payments</div>
+                  <div className="text-xl font-bold text-[var(--success)]">{payments.length}</div>
                 </div>
               </div>
-              <div style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', lineHeight: 1.5 }}>
+              <div className="text-xs text-[var(--text-secondary)] leading-relaxed">
                 Use this dashboard to check in, follow your workouts, and update wellness stats in a mobile-friendly layout.
               </div>
             </div>
           </aside>
 
-          <section style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
-            <div style={{ 
-              display: 'flex', 
-              gap: '0.5rem', 
-              borderBottom: '1px solid var(--border-color)', 
-              paddingBottom: '0.1rem',
-              overflowX: 'auto' 
-            }}>
+          <section className="flex flex-col gap-6 w-full">
+            <div className="flex gap-2 border-b border-[rgba(255,255,255,0.08)] pb-0.5 overflow-x-auto md:hidden w-full">
               {(['overview', 'workouts', 'profile'] as const).map((tab) => (
                 <button
                   key={tab}
                   onClick={() => setActiveTab(tab)}
-                  style={{
-                    background: 'transparent',
-                    border: 'none',
-                    color: activeTab === tab ? 'var(--accent)' : 'var(--text-secondary)',
-                    borderBottom: activeTab === tab ? '2px solid var(--accent)' : '2px solid transparent',
-                    padding: '0.75rem 1.25rem',
-                    fontSize: '0.95rem',
-                    fontWeight: 600,
-                    cursor: 'pointer',
-                    transition: 'var(--transition)',
-                    textTransform: 'capitalize',
-                    whiteSpace: 'nowrap'
-                  }}
+                  className={`bg-transparent border-none py-3 px-5 text-sm font-bold cursor-pointer transition-all duration-300 capitalize whitespace-nowrap border-b-2 ${activeTab === tab ? 'text-[var(--accent)] border-[var(--accent)]' : 'text-[var(--text-secondary)] border-transparent hover:text-white'}`}
                 >
                   {tab}
                 </button>
@@ -659,604 +638,633 @@ export default function MemberDashboard() {
               </div>
             )}
 
-            {saveSuccessMsg && (
-              <div style={{ background: 'rgba(48, 209, 88, 0.1)', border: '1px solid rgba(48, 209, 88, 0.2)', padding: '0.75rem 1rem', borderRadius: '8px', color: 'var(--success)', fontSize: '0.85rem' }}>
-                {saveSuccessMsg}
-              </div>
-            )}
 
             {/* Workspace Panels */}
-          </section>
-        </div>
-        <AnimatePresence mode="wait">
-          {activeTab === 'overview' && (
-            <motion.div
-              key="overview"
-              initial={{ opacity: 0, y: 10 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -10 }}
-              transition={{ duration: 0.2 }}
-              style={{ display: 'flex', flexDirection: 'column', gap: '2rem' }}
-            >
-              <div className="dashboard-grid">
-                {/* Short Profile Welcome Card */}
-                <div className="card-glass" style={{ display: 'flex', flexDirection: 'column', gap: '1rem', justifyContent: 'center' }}>
-                  <span style={{ fontSize: '0.75rem', fontWeight: 700, color: 'var(--accent)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Gym Member Status</span>
-                  <h2 style={{ fontSize: '1.6rem', fontWeight: 700 }}>Hello, {profile?.firstName || user?.firstName}!</h2>
-                  
-                  {profile && (
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem', color: 'var(--text-secondary)', fontSize: '0.85rem' }}>
-                      <div>Age: <strong style={{ color: '#FFFFFF' }}>{profile.dateOfBirth ? calculateAge(profile.dateOfBirth) : '-'} years old</strong></div>
-                      <div>Stats: <strong style={{ color: '#FFFFFF' }}>{profile.height}cm / {profile.weight}kg</strong></div>
-                      {calculateBmi() && (
-                        <div>BMI: <strong style={{ color: 'var(--accent)' }}>{calculateBmi()}</strong> ({getBmiCategory(parseFloat(calculateBmi() || '0'))})</div>
+            <div ref={panelRef} className="w-full flex flex-col gap-6">
+              {activeTab === 'overview' && (
+                <div className="flex flex-col gap-6">
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-6 items-stretch">
+                    {/* Short Profile Welcome Card */}
+                    <div className="bg-[#121212]/70 backdrop-blur-md border border-[rgba(255,255,255,0.08)] hover:border-[rgba(235,245,91,0.15)] rounded-xl p-6 transition-all duration-300 flex flex-col gap-4 justify-center">
+                      <span className="text-xs font-bold text-[var(--accent)] uppercase tracking-wider">Gym Member Status</span>
+                      <h2 className="text-2xl font-bold tracking-tight text-white">Hello, {profile?.firstName || user?.firstName}!</h2>
+                      
+                      {profile && (
+                        <div className="flex flex-col gap-2 text-sm text-[var(--text-secondary)]">
+                          <div>Age: <strong className="text-white">{profile.dateOfBirth ? calculateAge(profile.dateOfBirth) : '-'} years old</strong></div>
+                          <div>Stats: <strong className="text-white">{profile.height}cm / {profile.weight}kg</strong></div>
+                          {calculateBmi() && (
+                            <div>BMI: <strong className="text-[var(--accent)] font-semibold">{calculateBmi()}</strong> ({getBmiCategory(parseFloat(calculateBmi() || '0'))})</div>
+                          )}
+                        </div>
                       )}
                     </div>
-                  )}
-                </div>
 
-                {/* Attendance Terminal */}
-                <div className="card-glass" style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem', justifyContent: 'center', border: activeSession ? '1px solid var(--accent)' : '1px solid var(--border-color)' }}>
-                  <span style={{ fontSize: '0.75rem', fontWeight: 700, color: activeSession ? 'var(--accent)' : 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
-                    Attendance Terminal
-                  </span>
-                  
-                  {activeSession ? (
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', color: 'var(--accent)' }}>
-                        <Clock size={20} className="animate-pulse" />
-                        <span style={{ fontWeight: 700, fontSize: '1.1rem' }}>Active Session: {sessionDuration}</span>
-                      </div>
-                      <p style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', marginBottom: '0.75rem' }}>
-                        Checked in at: {(() => { const d = safeParseDate(activeSession.checkedInAt); return isNaN(d.getTime()) ? 'Just now' : d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }); })()}
-                      </p>
-                      <button onClick={handleCheckOut} className="btn-primary" style={{ background: 'var(--error)', color: '#FFFFFF', width: '100%' }}>
-                        Check Out of Gym
-                      </button>
+                    {/* Attendance Terminal */}
+                    <div className={`bg-[#121212]/70 backdrop-blur-md border rounded-xl p-6 transition-all duration-300 flex flex-col gap-4 justify-center ${activeSession ? 'border-[var(--accent)] shadow-[0_0_15px_var(--accent-muted)]' : 'border-[rgba(255,255,255,0.08)] hover:border-[rgba(235,245,91,0.15)]'}`}>
+                      <span className={`text-xs font-bold uppercase tracking-wider ${activeSession ? 'text-[var(--accent)]' : 'text-[var(--text-secondary)]'}`}>
+                        Attendance Terminal
+                      </span>
+                      
+                      {activeSession ? (
+                        <div className="flex flex-col gap-3">
+                          <div className="flex items-center gap-2 text-[var(--accent)]">
+                            <Clock size={20} className="animate-pulse" />
+                            <span className="font-bold text-lg">Active Session: {sessionDuration}</span>
+                          </div>
+                          <p className="text-sm text-[var(--text-secondary)]">
+                            Checked in at: {(() => { const d = safeParseDate(activeSession.checkedInAt); return isNaN(d.getTime()) ? 'Just now' : d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }); })()}
+                          </p>
+                          <button onClick={handleCheckOut} className="btn-primary bg-[var(--error)] hover:bg-[var(--error)]/80 text-white w-full cursor-pointer transition-all duration-300 py-3 rounded-xl font-semibold shadow-none hover:shadow-lg hover:shadow-red-500/10">
+                            Check Out of Gym
+                          </button>
+                        </div>
+                      ) : (
+                        <div className="flex flex-col gap-3">
+                          <div className="flex items-center gap-2 text-[var(--text-secondary)]">
+                            <Clock size={20} />
+                            <span className="font-bold text-lg text-white">Outside of Gym</span>
+                          </div>
+                          <p className="text-sm text-[var(--text-secondary)]">
+                            Simulate check-in to log your workout attendance session.
+                          </p>
+                          <button onClick={handleCheckIn} className="btn-primary w-full cursor-pointer transition-all duration-300 py-3 rounded-xl font-semibold disabled:opacity-50 disabled:cursor-not-allowed" disabled={!profile}>
+                            Check Into Gym
+                          </button>
+                        </div>
+                      )}
                     </div>
-                  ) : (
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', color: 'var(--text-secondary)' }}>
-                        <Clock size={20} />
-                        <span style={{ fontWeight: 600 }}>Outside of Gym</span>
-                      </div>
-                      <p style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', marginBottom: '0.75rem' }}>
-                        Simulate check-in to log your workout attendance session.
-                      </p>
-                      <button onClick={handleCheckIn} className="btn-primary" style={{ width: '100%' }} disabled={!profile}>
-                        Check Into Gym
-                      </button>
-                    </div>
-                  )}
-                </div>
-              </div>
 
-              {/* Joined Calendar & Payments list */}
-              <div className="dashboard-split-grid">
-                {/* Joined Calendar */}
-                <div className="card-glass" style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
-                      <CalendarIcon size={20} style={{ color: 'var(--accent)' }} />
-                      <h3 style={{ fontSize: '1.1rem', fontWeight: 700 }}>Joined Calendar</h3>
+                    {/* Quick Stats (Mobile Only) */}
+                    <div className="bg-[#121212]/70 backdrop-blur-md border border-[rgba(255,255,255,0.08)] rounded-xl p-5 md:hidden">
+                      <span className="text-xs font-bold text-[var(--text-secondary)] uppercase tracking-wider block mb-3">
+                        Quick Stats
+                      </span>
+                      <div className="flex gap-6 flex-wrap">
+                        <div className="min-w-[90px]">
+                          <div className="text-[10px] text-[var(--text-secondary)] uppercase tracking-wider mb-1 font-semibold">Visits</div>
+                          <div className="text-xl font-bold text-[var(--accent)]">{attendance.length}</div>
+                        </div>
+                        <div className="min-w-[90px]">
+                          <div className="text-[10px] text-[var(--text-secondary)] uppercase tracking-wider mb-1 font-semibold">Payments</div>
+                          <div className="text-xl font-bold text-[var(--success)]">{payments.length}</div>
+                        </div>
+                      </div>
                     </div>
-                    <span style={{ fontSize: '0.75rem', color: 'var(--accent)', fontWeight: 600, background: 'var(--accent-muted)', padding: '0.2rem 0.6rem', borderRadius: '12px' }}>
-                      {attendance.length} Visits
-                    </span>
                   </div>
 
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: '0.4rem', textAlign: 'center', fontSize: '0.75rem' }}>
-                    {['S', 'M', 'T', 'W', 'T', 'F', 'S'].map((day, i) => (
-                      <div key={i} style={{ color: 'var(--text-secondary)', fontWeight: 600, paddingBottom: '0.4rem' }}>{day}</div>
-                    ))}
-                    
-                    {daysInMonth.map((day, idx) => {
-                      const dateStr = day.toDateString();
-                      const isCheckedIn = checkedInDates.includes(dateStr);
-                      const isToday = new Date().toDateString() === dateStr;
+                  {/* Joined Calendar & Payments list */}
+                  <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
+                    {/* Joined Calendar */}
+                    <div className="bg-[#121212]/70 backdrop-blur-md border border-[rgba(255,255,255,0.08)] hover:border-[rgba(235,245,91,0.15)] rounded-xl p-6 transition-all duration-300 flex flex-col gap-6">
+                      <div className="flex justify-between items-center">
+                        <div className="flex items-center gap-2 text-white">
+                          <CalendarIcon size={20} style={{ color: 'var(--accent)' }} />
+                          <h3 className="text-lg font-bold">Joined Calendar</h3>
+                        </div>
+                        <span className="text-xs font-bold text-[var(--accent)] bg-[var(--accent-muted)] border border-[var(--accent-border)] px-2.5 py-1 rounded-full">
+                          {attendance.length} Visits
+                        </span>
+                      </div>
+
+                      <div className="grid grid-cols-7 gap-2.5 text-center text-xs">
+                        {['S', 'M', 'T', 'W', 'T', 'F', 'S'].map((day, i) => (
+                          <div key={i} className="text-[var(--text-secondary)] font-bold pb-2">{day}</div>
+                        ))}
+                        
+                        {daysInMonth.map((day, idx) => {
+                          const dateStr = day.toDateString();
+                          const isCheckedIn = checkedInDates.includes(dateStr);
+                          const isToday = new Date().toDateString() === dateStr;
+
+                          return (
+                            <div 
+                              key={idx} 
+                              className={`h-8 w-8 mx-auto flex items-center justify-center rounded-full font-bold transition-all duration-300 ${
+                                isCheckedIn 
+                                  ? 'bg-[var(--accent)] text-[#000000] shadow-[0_0_10px_var(--accent-border)]' 
+                                  : isToday 
+                                    ? 'border border-[var(--accent)] text-[var(--accent)]' 
+                                    : 'bg-white/[0.02] text-white hover:bg-white/[0.06]'
+                              }`}
+                            >
+                              {day.getDate()}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    {/* Billing Logs */}
+                    <div className="bg-[#121212]/70 backdrop-blur-md border border-[rgba(255,255,255,0.08)] hover:border-[rgba(235,245,91,0.15)] rounded-xl p-6 transition-all duration-300 flex flex-col gap-6 h-full">
+                      <div className="flex items-center gap-2 text-white">
+                        <CreditCard size={20} style={{ color: 'var(--accent)' }} />
+                        <h3 className="text-lg font-bold">Billing Logs</h3>
+                      </div>
+
+                      {payments.length === 0 ? (
+                        <p className="text-sm text-[var(--text-secondary)] text-center py-8">No billing transactions registered.</p>
+                      ) : (
+                        <div className="flex flex-col gap-4 max-h-[240px] overflow-y-auto pr-1">
+                          {payments.map(p => (
+                            <div key={p.id} className="flex justify-between items-center border-b border-[rgba(255,255,255,0.04)] pb-3 last:border-b-0 last:pb-0">
+                              <div>
+                                <h4 className="text-sm font-bold text-white">{p.notes || 'Monthly Membership'}</h4>
+                                <span className="text-xs text-[var(--text-secondary)] block mt-0.5">{new Date(p.paymentDate).toLocaleDateString()}</span>
+                              </div>
+                              <span className="text-sm font-extrabold text-[var(--success)]">+${p.amount.toFixed(2)}</span>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {activeTab === 'workouts' && (
+                <div className="flex flex-col gap-6">
+                  {/* Day Selector Row */}
+                  <div className="flex gap-2.5 overflow-x-auto pb-2 w-full scrollbar-none">
+                    {DEFAULT_DAYS.map(day => {
+                      const dayData = weeklyProgram.find(d => d.dayName === day);
+                      const isSelected = selectedDay === day;
+                      let badgeColor = 'bg-white/10 text-[var(--text-secondary)] border-transparent';
+                      if (dayData?.status === 'Completed') badgeColor = 'bg-[var(--success)]/10 border-[var(--success)]/20 text-[var(--success)]';
+                      if (dayData?.status === 'Skipped') badgeColor = 'bg-[var(--error)]/10 border-[var(--error)]/20 text-[var(--error)]';
+                      if (dayData?.status === 'Active') badgeColor = 'bg-[var(--accent)]/10 border-[var(--accent)]/20 text-[var(--accent)]';
 
                       return (
-                        <div 
-                          key={idx} 
-                          style={{
-                            height: '32px',
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            borderRadius: '50%',
-                            fontWeight: 600,
-                            background: isCheckedIn ? 'var(--accent)' : 'rgba(255, 255, 255, 0.02)',
-                            color: isCheckedIn ? '#000000' : isToday ? 'var(--accent)' : '#FFFFFF',
-                            border: isToday ? '1px solid var(--accent)' : 'none',
-                            boxShadow: isCheckedIn ? '0 0 10px rgba(235, 245, 91, 0.3)' : 'none'
-                          }}
+                        <button
+                          key={day}
+                          onClick={() => setSelectedDay(day)}
+                          className={`px-4 py-3 bg-[var(--bg-secondary)] border rounded-xl text-sm font-bold cursor-pointer flex flex-col items-center gap-1.5 min-w-[90px] transition-all duration-300 ${isSelected ? 'bg-[var(--accent)] text-[#000000] border-[var(--accent)] shadow-[0_4px_12px_var(--accent-muted)]' : 'border-[rgba(255,255,255,0.08)] text-white hover:bg-white/[0.02]'}`}
                         >
-                          {day.getDate()}
-                        </div>
+                          <span>{day.substring(0, 3)}</span>
+                          <span className={`text-[9px] px-2 py-0.5 rounded-full font-bold border ${isSelected ? 'bg-[#000000]/10 border-transparent text-[#000000]' : badgeColor}`}>
+                            {dayData?.status || 'Pending'}
+                          </span>
+                        </button>
                       );
                     })}
                   </div>
-                </div>
 
-                {/* Billing Logs */}
-                <div className="card-glass" style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem', height: '100%' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
-                    <CreditCard size={20} style={{ color: 'var(--accent)' }} />
-                    <h3 style={{ fontSize: '1.1rem', fontWeight: 700 }}>Billing Logs</h3>
-                  </div>
-
-                  {payments.length === 0 ? (
-                    <p style={{ color: 'var(--text-secondary)', fontSize: '0.9rem', textAlign: 'center', padding: '2rem' }}>No billing transactions registered.</p>
-                  ) : (
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem', maxHeight: '230px', overflowY: 'auto' }}>
-                      {payments.map(p => (
-                        <div key={p.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid var(--border-color)', paddingBottom: '0.75rem' }}>
+                  {/* Day Program Console */}
+                  {activeDayData && (
+                    <div className="grid grid-cols-1 gap-6">
+                      {/* Workout Details Card */}
+                      <div className="bg-[#121212]/70 backdrop-blur-md border border-[rgba(255,255,255,0.08)] hover:border-[rgba(235,245,91,0.15)] rounded-xl p-6 transition-all duration-300 flex flex-col gap-6">
+                        <div className="flex justify-between items-start flex-wrap gap-4">
                           <div>
-                            <h4 style={{ fontSize: '0.85rem', fontWeight: 600 }}>{p.notes || 'Monthly Membership'}</h4>
-                            <span style={{ fontSize: '0.7rem', color: 'var(--text-secondary)' }}>{new Date(p.paymentDate).toLocaleDateString()}</span>
+                            <span className="text-xs font-bold text-[var(--accent)] uppercase tracking-wider">Daily Routine Program</span>
+                            <h3 className="text-xl font-bold tracking-tight text-white mt-1">
+                              {activeDayData.mainWorkout} ({activeDayData.dayName})
+                            </h3>
                           </div>
-                          <span style={{ color: 'var(--success)', fontWeight: 700, fontSize: '0.95rem' }}>+${p.amount.toFixed(2)}</span>
+                          
+                          {/* Day status controls */}
+                          <div className="flex gap-2 flex-wrap">
+                            <button 
+                              onClick={() => handleUpdateDayStatus(selectedDay, 'Skipped')} 
+                              className="btn-secondary px-3.5 py-2 text-xs border-[var(--error)] text-[var(--error)] hover:bg-[var(--error)]/10 hover:border-[var(--error)]"
+                            >
+                              Skip Day
+                            </button>
+                            <button 
+                              onClick={() => handleUpdateDayStatus(selectedDay, 'Completed')} 
+                              className="btn-primary px-3.5 py-2 text-xs bg-[var(--success)] hover:bg-[var(--success)]/80 text-white hover:shadow-green-500/10"
+                            >
+                              Complete Day
+                            </button>
+                            <button 
+                              onClick={() => setShowRoutineForm(true)} 
+                              className="btn-primary px-3.5 py-2 text-xs"
+                            >
+                              Configure Workout
+                            </button>
+                          </div>
                         </div>
-                      ))}
+
+                        {/* Workout stopwatch widget */}
+                        <div className="bg-[var(--accent)]/5 border border-[var(--accent-border)] rounded-xl p-4 flex items-center justify-between flex-wrap gap-3">
+                          <div className="flex items-center gap-2 text-sm text-[var(--text-secondary)]">
+                            <Clock size={18} style={{ color: 'var(--accent)' }} />
+                            <span>Workout Session Stopwatch</span>
+                          </div>
+                          <div className="flex items-center gap-4">
+                            <span className="text-lg font-bold font-mono text-white">
+                              {formatStopwatch(workoutSeconds)}
+                            </span>
+                            <div className="flex gap-2">
+                              {isTimerRunning ? (
+                                <button onClick={() => setIsTimerRunning(false)} className="bg-transparent border-none text-[var(--accent)] cursor-pointer" title="Pause">
+                                  <Pause size={18} />
+                                </button>
+                              ) : (
+                                <button onClick={() => setIsTimerRunning(true)} className="bg-transparent border-none text-[var(--accent)] cursor-pointer" title="Start">
+                                  <Play size={18} />
+                                </button>
+                              )}
+                              <button onClick={() => { setIsTimerRunning(false); setWorkoutSeconds(0); }} className="bg-transparent border-none text-[var(--text-muted)] cursor-pointer" title="Reset">
+                                <RotateCcw size={18} />
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+
+                        {/* List of subworkouts and checklists */}
+                        {activeDayData.subworkouts.length === 0 ? (
+                          <div className="text-center text-[var(--text-secondary)] py-10 px-4 border border-dashed border-[rgba(255,255,255,0.08)] rounded-xl">
+                            No routines configured for this day. Click "Configure Workout" to add checklists!
+                          </div>
+                        ) : (
+                          <div className="flex flex-col gap-5">
+                            {activeDayData.subworkouts.map((sub) => (
+                              <div key={sub.id} className="border border-[rgba(255,255,255,0.08)] hover:border-[rgba(255,255,255,0.15)] rounded-xl p-5 bg-white/[0.01] transition-all duration-300">
+                                <div className="flex justify-between items-center mb-4">
+                                  <h4 className="font-bold text-base text-[var(--accent)]">{sub.name}</h4>
+                                  <Trash2 
+                                    size={16} 
+                                    onClick={() => handleDeleteSubworkout(selectedDay, sub.id)}
+                                    className="cursor-pointer text-[var(--text-secondary)] hover:text-[var(--error)] transition-colors duration-300"
+                                  />
+                                </div>
+
+                                {/* Subworkout Sets Checklist */}
+                                <div className="flex flex-col gap-3">
+                                  {sub.sets.map((set) => (
+                                    <div 
+                                      key={set.id}
+                                      onClick={() => handleToggleSet(selectedDay, sub.id, set.id)}
+                                      className={`flex justify-between items-center p-3 border rounded-xl cursor-pointer transition-all duration-300 ${set.completed ? 'bg-[var(--success)]/5 border-[var(--success)]/20 shadow-[0_2px_8px_rgba(48,209,88,0.02)]' : 'bg-white/[0.01] border-[rgba(255,255,255,0.08)] hover:border-[rgba(255,255,255,0.15)]'}`}
+                                    >
+                                      <div className="flex items-center gap-2.5">
+                                        {set.completed ? (
+                                          <CheckCircle2 size={16} className="text-[var(--success)]" />
+                                        ) : (
+                                          <Circle size={16} className="text-[var(--text-muted)]" />
+                                        )}
+                                        <span className={`text-sm font-semibold transition-all duration-300 ${set.completed ? 'line-through text-[var(--text-secondary)]' : 'text-white'}`}>
+                                          Set {set.setNumber}
+                                        </span>
+                                      </div>
+                                      <span className="text-xs text-[var(--text-secondary)] font-medium">
+                                        {set.reps} reps @ {set.weight} kg
+                                      </span>
+                                    </div>
+                                  ))}
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
                     </div>
                   )}
-                </div>
-              </div>
-            </motion.div>
-          )}
 
-          {activeTab === 'workouts' && (
-            <motion.div
-              key="workouts"
-              initial={{ opacity: 0, y: 10 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -10 }}
-              transition={{ duration: 0.2 }}
-              style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem' }}
-            >
-              {/* Day Selector Row */}
-              <div style={{ display: 'flex', gap: '0.4rem', overflowX: 'auto', paddingBottom: '0.5rem' }}>
-                {DEFAULT_DAYS.map(day => {
-                  const dayData = weeklyProgram.find(d => d.dayName === day);
-                  const isSelected = selectedDay === day;
-                  let badgeColor = 'rgba(255,255,255,0.1)';
-                  if (dayData?.status === 'Completed') badgeColor = 'rgba(48, 209, 88, 0.2)';
-                  if (dayData?.status === 'Skipped') badgeColor = 'rgba(255, 69, 58, 0.2)';
-                  if (dayData?.status === 'Active') badgeColor = 'rgba(235, 245, 91, 0.2)';
-
-                  return (
-                    <button
-                      key={day}
-                      onClick={() => setSelectedDay(day)}
-                      style={{
-                        padding: '0.6rem 1rem',
-                        background: isSelected ? 'var(--accent)' : 'var(--bg-secondary)',
-                        color: isSelected ? '#000000' : '#FFFFFF',
-                        border: isSelected ? '1px solid var(--accent)' : '1px solid var(--border-color)',
-                        borderRadius: '8px',
-                        fontSize: '0.85rem',
-                        fontWeight: 700,
-                        cursor: 'pointer',
-                        display: 'flex',
-                        flexDirection: 'column',
-                        alignItems: 'center',
-                        gap: '0.25rem',
-                        minWidth: '90px'
-                      }}
-                    >
-                      <span>{day.substring(0, 3)}</span>
-                      <span style={{ 
-                        fontSize: '0.65rem', 
-                        padding: '0.1rem 0.4rem', 
-                        borderRadius: '6px', 
-                        background: isSelected ? 'rgba(0,0,0,0.1)' : badgeColor,
-                        color: isSelected ? '#000000' : '#FFFFFF'
-                      }}>
-                        {dayData?.status || 'Pending'}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-
-              {/* Day Program Console */}
-              {activeDayData && (
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr', gap: '1.5rem' }} className="dashboard-grid">
-                  
-                  {/* Workout Details Card */}
-                  <div className="card-glass" style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem' }}>
-                      <div>
-                        <span style={{ fontSize: '0.75rem', fontWeight: 700, color: 'var(--accent)', textTransform: 'uppercase' }}>Daily Routine Program</span>
-                        <h3 style={{ fontSize: '1.3rem', fontWeight: 800, marginTop: '0.2rem' }}>
-                          {activeDayData.mainWorkout} ({activeDayData.dayName})
-                        </h3>
+                  {/* Configure workout routines Form overlay */}
+                  {showRoutineForm && (
+                    <div className="bg-[#121212]/70 backdrop-blur-md border border-[var(--accent-border)] rounded-xl p-6 transition-all duration-300 flex flex-col gap-6 w-full">
+                      <div className="flex justify-between items-center pb-3 border-b border-[rgba(255,255,255,0.08)]">
+                        <h4 className="font-bold text-lg text-white">Configure {selectedDay} Program</h4>
+                        <X size={18} onClick={() => setShowRoutineForm(false)} className="cursor-pointer text-[var(--text-secondary)] hover:text-white transition-colors duration-300" />
                       </div>
-                      
-                      {/* Day status controls */}
-                      <div style={{ display: 'flex', gap: '0.5rem' }}>
-                        <button 
-                          onClick={() => handleUpdateDayStatus(selectedDay, 'Skipped')} 
-                          className="btn-secondary" 
-                          style={{ padding: '0.4rem 0.8rem', fontSize: '0.75rem', borderColor: 'var(--error)', color: 'var(--error)' }}
-                        >
-                          Skip Day
-                        </button>
-                        <button 
-                          onClick={() => handleUpdateDayStatus(selectedDay, 'Completed')} 
-                          className="btn-primary" 
-                          style={{ padding: '0.4rem 0.8rem', fontSize: '0.75rem', background: 'var(--success)', color: '#FFFFFF' }}
-                        >
-                          Complete Day
-                        </button>
-                        <button 
-                          onClick={() => setShowRoutineForm(true)} 
-                          className="btn-primary" 
-                          style={{ padding: '0.4rem 0.8rem', fontSize: '0.75rem' }}
-                        >
-                          Configure Workout
-                        </button>
-                      </div>
-                    </div>
 
-                    {/* Workout stopwatch widget */}
-                    <div style={{ 
-                      background: 'rgba(235, 245, 91, 0.04)', 
-                      border: '1px solid var(--accent-border)', 
-                      borderRadius: '8px', 
-                      padding: '1rem',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'space-between'
-                    }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                        <Clock size={18} style={{ color: 'var(--accent)' }} />
-                        <span style={{ fontSize: '0.85rem', color: 'var(--text-secondary)' }}>Workout Session Stopwatch</span>
-                      </div>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
-                        <span style={{ fontSize: '1.25rem', fontFamily: 'monospace', fontWeight: 700 }}>
-                          {formatStopwatch(workoutSeconds)}
-                        </span>
-                        <div style={{ display: 'flex', gap: '0.35rem' }}>
-                          {isTimerRunning ? (
-                            <button onClick={() => setIsTimerRunning(false)} style={{ background: 'transparent', border: 'none', color: 'var(--accent)', cursor: 'pointer' }} title="Pause">
-                              <Pause size={18} />
-                            </button>
-                          ) : (
-                            <button onClick={() => setIsTimerRunning(true)} style={{ background: 'transparent', border: 'none', color: 'var(--accent)', cursor: 'pointer' }} title="Start">
-                              <Play size={18} />
-                            </button>
-                          )}
-                          <button onClick={() => { setIsTimerRunning(false); setWorkoutSeconds(0); }} style={{ background: 'transparent', border: 'none', color: 'var(--text-muted)', cursor: 'pointer' }} title="Reset">
-                            <RotateCcw size={18} />
+                      <form onSubmit={handleSaveSubworkoutRoutine} className="flex flex-col gap-5">
+                        <input 
+                          type="text" 
+                          required 
+                          placeholder="Main Workout Theme (e.g. Leg Day, Chest/Triceps)" 
+                          className="input-premium" 
+                          value={newMainWorkout} 
+                          onChange={e => setNewMainWorkout(e.target.value)} 
+                        />
+
+                        <div className="border border-[rgba(255,255,255,0.08)] rounded-xl p-5 flex flex-col gap-4 bg-white/[0.01]">
+                          <span className="text-xs font-bold text-[var(--accent)] uppercase tracking-wider">Exercise Checklist Definition</span>
+                          
+                          <input 
+                            type="text" 
+                            required 
+                            placeholder="Exercise Name (e.g. 1. Squats, 2. Leg Press)" 
+                            className="input-premium" 
+                            value={newSubworkoutName} 
+                            onChange={e => setNewSubworkoutName(e.target.value)} 
+                          />
+
+                          {/* Sets checklist builders */}
+                          <div className="flex flex-col gap-3">
+                            {setsInput.map((set, i) => (
+                              <div key={i} className="grid grid-cols-[80px_1fr_1fr_auto] gap-3 items-center">
+                                <span className="text-xs font-bold text-white">Set {set.setNumber}</span>
+                                <input 
+                                  type="number" 
+                                  placeholder="Reps" 
+                                  className="input-premium" 
+                                  value={set.reps} 
+                                  onChange={e => {
+                                    const val = parseInt(e.target.value) || 0;
+                                    const updated = [...setsInput];
+                                    updated[i].reps = val;
+                                    setSetsInput(updated);
+                                  }} 
+                                />
+                                <input 
+                                  type="number" 
+                                  placeholder="Weight (kg)" 
+                                  className="input-premium" 
+                                  value={set.weight} 
+                                  onChange={e => {
+                                    const val = parseFloat(e.target.value) || 0;
+                                    const updated = [...setsInput];
+                                    updated[i].weight = val;
+                                    setSetsInput(updated);
+                                  }} 
+                                />
+                                {setsInput.length > 1 && (
+                                  <Trash2 
+                                    size={16} 
+                                    onClick={() => handleRemoveSetFromBuilder(i)}
+                                    className="cursor-pointer text-[var(--text-secondary)] hover:text-[var(--error)] transition-all duration-300"
+                                  />
+                                )}
+                              </div>
+                            ))}
+                          </div>
+
+                          <button type="button" className="btn-secondary py-2.5 text-xs" onClick={handleAddSetToBuilder}>
+                            Add Set
                           </button>
                         </div>
-                      </div>
-                    </div>
 
-                    {/* List of subworkouts and checklists */}
-                    {activeDayData.subworkouts.length === 0 ? (
-                      <div style={{ textAlign: 'center', color: 'var(--text-secondary)', padding: '2.5rem', border: '1px dashed var(--border-color)', borderRadius: '8px' }}>
-                        No routines configured for this day. Click "Configure Workout" to add checklists!
-                      </div>
-                    ) : (
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
-                        {activeDayData.subworkouts.map((sub) => (
-                          <div key={sub.id} style={{ border: '1px solid var(--border-color)', borderRadius: '8px', padding: '1rem', background: 'rgba(255, 255, 255, 0.01)' }}>
-                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.75rem' }}>
-                              <h4 style={{ fontWeight: 700, fontSize: '1rem', color: 'var(--accent)' }}>{sub.name}</h4>
-                              <Trash2 
-                                size={16} 
-                                onClick={() => handleDeleteSubworkout(selectedDay, sub.id)}
-                                style={{ cursor: 'pointer', color: 'var(--text-secondary)' }}
-                                onMouseEnter={e => e.currentTarget.style.color = 'var(--error)'}
-                                onMouseLeave={e => e.currentTarget.style.color = 'var(--text-secondary)'}
-                              />
-                            </div>
-
-                            {/* Subworkout Sets Checklist */}
-                            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
-                              {sub.sets.map((set) => (
-                                <div 
-                                  key={set.id}
-                                  onClick={() => handleToggleSet(selectedDay, sub.id, set.id)}
-                                  style={{
-                                    display: 'flex',
-                                    justifyContent: 'space-between',
-                                    alignItems: 'center',
-                                    padding: '0.5rem 0.75rem',
-                                    background: set.completed ? 'rgba(48, 209, 88, 0.04)' : 'rgba(255, 255, 255, 0.01)',
-                                    border: set.completed ? '1px solid rgba(48, 209, 88, 0.2)' : '1px solid var(--border-color)',
-                                    borderRadius: '6px',
-                                    cursor: 'pointer',
-                                    transition: 'var(--transition)'
-                                  }}
-                                >
-                                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
-                                    {set.completed ? (
-                                      <CheckCircle2 size={16} style={{ color: 'var(--success)' }} />
-                                    ) : (
-                                      <Circle size={16} style={{ color: 'var(--text-muted)' }} />
-                                    )}
-                                    <span style={{ 
-                                      fontSize: '0.85rem', 
-                                      textDecoration: set.completed ? 'line-through' : 'none', 
-                                      color: set.completed ? 'var(--text-secondary)' : '#FFFFFF' 
-                                    }}>
-                                      Set {set.setNumber}
-                                    </span>
-                                  </div>
-                                  <span style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
-                                    {set.reps} reps @ {set.weight} kg
-                                  </span>
-                                </div>
-                              ))}
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                </div>
-              )}
-
-              {/* Configure workout routines Form overlay */}
-              {showRoutineForm && (
-                <div className="card-glass" style={{ border: '1px solid var(--accent-border)' }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.5rem' }}>
-                    <h4 style={{ fontWeight: 700 }}>Configure {selectedDay} Program</h4>
-                    <X size={18} onClick={() => setShowRoutineForm(false)} style={{ cursor: 'pointer' }} />
-                  </div>
-
-                  <form onSubmit={handleSaveSubworkoutRoutine} style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
-                    <input 
-                      type="text" 
-                      required 
-                      placeholder="Main Workout Theme (e.g. Leg Day, Chest/Triceps)" 
-                      className="input-premium" 
-                      value={newMainWorkout} 
-                      onChange={e => setNewMainWorkout(e.target.value)} 
-                    />
-
-                    <div style={{ border: '1px solid var(--border-color)', borderRadius: '8px', padding: '1rem', display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-                      <span style={{ fontSize: '0.8rem', fontWeight: 600, color: 'var(--accent)' }}>Exercise Checklist Definition</span>
-                      
-                      <input 
-                        type="text" 
-                        required 
-                        placeholder="Exercise Name (e.g. 1. Squats, 2. Leg Press)" 
-                        className="input-premium" 
-                        value={newSubworkoutName} 
-                        onChange={e => setNewSubworkoutName(e.target.value)} 
-                      />
-
-                      {/* Sets checklist builders */}
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
-                        {setsInput.map((set, i) => (
-                          <div key={i} style={{ display: 'grid', gridTemplateColumns: '1.5fr 2fr 2fr 0.5fr', gap: '0.5rem', alignItems: 'center' }}>
-                            <span style={{ fontSize: '0.8rem', fontWeight: 600 }}>Set {set.setNumber}</span>
-                            <input 
-                              type="number" 
-                              placeholder="Reps" 
-                              className="input-premium" 
-                              value={set.reps} 
-                              onChange={e => {
-                                const val = parseInt(e.target.value) || 0;
-                                const updated = [...setsInput];
-                                updated[i].reps = val;
-                                setSetsInput(updated);
-                              }} 
-                            />
-                            <input 
-                              type="number" 
-                              placeholder="Weight (kg)" 
-                              className="input-premium" 
-                              value={set.weight} 
-                              onChange={e => {
-                                const val = parseFloat(e.target.value) || 0;
-                                const updated = [...setsInput];
-                                updated[i].weight = val;
-                                setSetsInput(updated);
-                              }} 
-                            />
-                            {setsInput.length > 1 && (
-                              <Trash2 
-                                size={16} 
-                                onClick={() => handleRemoveSetFromBuilder(i)}
-                                style={{ cursor: 'pointer', color: 'var(--error)' }}
-                              />
-                            )}
-                          </div>
-                        ))}
-                      </div>
-
-                      <button type="button" className="btn-secondary" onClick={handleAddSetToBuilder} style={{ padding: '0.5rem', fontSize: '0.8rem' }}>
-                        Add Set
-                      </button>
-                    </div>
-
-                    <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.75rem' }}>
-                      <button type="button" className="btn-secondary" onClick={() => setShowRoutineForm(false)}>Cancel</button>
-                      <button type="submit" className="btn-primary">Save Checklist</button>
-                    </div>
-                  </form>
-                </div>
-              )}
-            </motion.div>
-          )}
-
-          {activeTab === 'profile' && (
-            <motion.div
-              key="profile"
-              initial={{ opacity: 0, y: 10 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -10 }}
-              transition={{ duration: 0.2 }}
-              style={{
-                display: 'flex',
-                flexDirection: 'column',
-                gap: '2rem',
-                maxWidth: '650px',
-                margin: '0 auto',
-                width: '100%'
-              }}
-            >
-              {/* Profile Card */}
-              <div className="card-glass" style={{ display: 'flex', flexDirection: 'column', gap: '2rem', padding: '2.5rem 2rem' }}>
-                {/* Profile Card Header */}
-                <div style={{ display: 'flex', alignItems: 'center', gap: '1.5rem', flexWrap: 'wrap' }}>
-                  <div style={{
-                    background: 'var(--accent)',
-                    borderRadius: '50%',
-                    padding: '1.25rem',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    boxShadow: '0 0 20px var(--accent-muted)',
-                    border: '2px solid rgba(255, 255, 255, 0.1)'
-                  }}>
-                    <UserIcon size={36} style={{ color: '#000000' }} />
-                  </div>
-                  <div>
-                    <h3 style={{ fontSize: '1.5rem', fontWeight: 700 }}>{profile?.firstName} {profile?.lastName}</h3>
-                    <span className="badge-active" style={{ fontSize: '0.75rem', marginTop: '0.4rem', display: 'inline-block' }}>
-                      Gym Member
-                    </span>
-                    {gymName && (
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', marginTop: '0.5rem', color: 'var(--text-secondary)', fontSize: '0.85rem' }}>
-                        <Building2 size={14} style={{ color: 'var(--accent)' }} />
-                        <span>{gymName}</span>
-                      </div>
-                    )}
-                  </div>
-                </div>
-
-                {/* Editable Health statistics form */}
-                {isEditingStats ? (
-                  <form onSubmit={handleUpdateProfileStats} style={{ border: '1px solid var(--accent-border)', borderRadius: '8px', padding: '1.25rem', background: 'rgba(0,0,0,0.1)', display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
-                    <span style={{ fontSize: '0.85rem', fontWeight: 700, color: 'var(--accent)' }}>Edit Health Statistics</span>
-                    
-                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem' }}>
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
-                        <label style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>Height (cm)</label>
-                        <input type="number" step="0.1" required className="input-premium" value={editHeight} onChange={e => setEditHeight(e.target.value)} />
-                      </div>
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
-                        <label style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>Weight (kg)</label>
-                        <input type="number" step="0.1" required className="input-premium" value={editWeight} onChange={e => setEditWeight(e.target.value)} />
-                      </div>
-                    </div>
-
-                    <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.75rem' }}>
-                      <button type="button" className="btn-secondary" onClick={() => setIsEditingStats(false)} style={{ padding: '0.4rem 0.8rem', fontSize: '0.8rem' }}>Cancel</button>
-                      <button type="submit" className="btn-primary" style={{ padding: '0.4rem 0.8rem', fontSize: '0.8rem' }}>Save Stats</button>
-                    </div>
-                  </form>
-                ) : (
-                  <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
-                    <button onClick={() => setIsEditingStats(true)} className="btn-secondary" style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', padding: '0.45rem 1rem', fontSize: '0.8rem' }}>
-                      <Edit2 size={14} /> Update Health Stats
-                    </button>
-                  </div>
-                )}
-
-                {/* Profile Details List */}
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem', borderTop: '1px solid var(--border-color)', paddingTop: '1.5rem' }}>
-                  {gymName && (
-                    <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '1px solid rgba(255,255,255,0.03)', paddingBottom: '0.75rem' }}>
-                      <span style={{ color: 'var(--text-secondary)', fontSize: '0.9rem' }}>Gym Name</span>
-                      <strong style={{ fontSize: '0.95rem', color: 'var(--accent)' }}>{gymName}</strong>
+                        <div className="flex justify-end gap-3 pt-3 border-t border-[rgba(255,255,255,0.08)]">
+                          <button type="button" className="btn-secondary" onClick={() => setShowRoutineForm(false)}>Cancel</button>
+                          <button type="submit" className="btn-primary">Save Checklist</button>
+                        </div>
+                      </form>
                     </div>
                   )}
+                </div>
+              )}
 
-                  <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '1px solid rgba(255,255,255,0.03)', paddingBottom: '0.75rem' }}>
-                    <span style={{ color: 'var(--text-secondary)', fontSize: '0.9rem' }}>Email Address</span>
-                    <strong style={{ fontSize: '0.95rem' }}>{profile?.email}</strong>
+              {activeTab === 'profile' && (
+                <div className="flex flex-col gap-6 max-w-[650px] mx-auto w-full">
+                  {/* Profile Card */}
+                  <div className="bg-[#121212]/70 backdrop-blur-md border border-[rgba(255,255,255,0.08)] hover:border-[rgba(235,245,91,0.15)] rounded-xl p-6 md:p-8 transition-all duration-300 flex flex-col gap-6">
+                    {/* Profile Card Header */}
+                    <div className="flex items-center gap-4 flex-wrap">
+                      <div className="bg-[var(--accent)] rounded-full p-4 flex items-center justify-center shadow-[0_0_20px_var(--accent-muted)] border border-white/10">
+                        <UserIcon size={36} className="text-[#000000]" />
+                      </div>
+                      <div>
+                        <h3 className="text-xl md:text-2xl font-bold tracking-tight text-white">{profile?.firstName} {profile?.lastName}</h3>
+                        <span className="badge-active mt-2.5 inline-block">
+                          Gym Member
+                        </span>
+                        {gymName && (
+                          <div className="flex items-center gap-2 mt-2 text-xs md:text-sm text-[var(--text-secondary)]">
+                            <Building2 size={14} style={{ color: 'var(--accent)' }} />
+                            <span>{gymName}</span>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Editable profile form */}
+                    {isEditingStats ? (
+                      <form onSubmit={handleUpdateProfileStats} className="border border-[var(--accent-border)] rounded-xl p-5 bg-black/10 flex flex-col gap-5">
+                        <span className="text-xs font-bold text-[var(--accent)] uppercase tracking-wider">Edit Profile Details</span>
+                        
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                          <div className="flex flex-col gap-1.5">
+                            <label className="text-xs text-[var(--text-secondary)] font-semibold">First Name</label>
+                            <input type="text" required className="input-premium" value={editFirstName} onChange={e => setEditFirstName(e.target.value)} />
+                          </div>
+                          <div className="flex flex-col gap-1.5">
+                            <label className="text-xs text-[var(--text-secondary)] font-semibold">Last Name</label>
+                            <input type="text" required className="input-premium" value={editLastName} onChange={e => setEditLastName(e.target.value)} />
+                          </div>
+                          <div className="flex flex-col gap-1.5">
+                            <label className="text-xs text-[var(--text-secondary)] font-semibold">Phone Number</label>
+                            <input type="text" className="input-premium" value={editPhoneNumber} onChange={e => setEditPhoneNumber(e.target.value)} />
+                          </div>
+                          <div className="flex flex-col gap-1.5">
+                            <label className="text-xs text-[var(--text-secondary)] font-semibold">Date of Birth</label>
+                            <input type="date" required className="input-premium" value={editDateOfBirth} onChange={e => setEditDateOfBirth(e.target.value)} />
+                          </div>
+                          <div className="flex flex-col gap-1.5">
+                            <label className="text-xs text-[var(--text-secondary)] font-semibold">Height (cm)</label>
+                            <input type="number" step="0.1" required className="input-premium" value={editHeight} onChange={e => setEditHeight(e.target.value)} />
+                          </div>
+                          <div className="flex flex-col gap-1.5">
+                            <label className="text-xs text-[var(--text-secondary)] font-semibold">Weight (kg)</label>
+                            <input type="number" step="0.1" required className="input-premium" value={editWeight} onChange={e => setEditWeight(e.target.value)} />
+                          </div>
+                        </div>
+
+                        <div className="flex justify-end gap-3">
+                          <button type="button" className="btn-secondary py-2 px-4 text-xs" onClick={() => setIsEditingStats(false)}>Cancel</button>
+                          <button type="submit" className="btn-primary py-2 px-4 text-xs">Save Details</button>
+                        </div>
+                      </form>
+                    ) : (
+                      <div className="flex justify-end">
+                        <button onClick={() => setIsEditingStats(true)} className="btn-secondary flex items-center gap-2 py-2 px-4 text-xs">
+                          <Edit2 size={14} /> Edit Profile Details
+                        </button>
+                      </div>
+                    )}
+
+                    {/* Profile Details List */}
+                    <div className="flex flex-col gap-4 border-t border-[rgba(255,255,255,0.08)] pt-6">
+                      {gymName && (
+                        <div className="flex justify-between items-center border-b border-[rgba(255,255,255,0.03)] pb-3 last:border-b-0 last:pb-0">
+                          <span className="text-xs md:text-sm text-[var(--text-secondary)]">Gym Name</span>
+                          <strong className="text-xs md:text-sm font-bold text-[var(--accent)]">{gymName}</strong>
+                        </div>
+                      )}
+
+                      <div className="flex justify-between items-center border-b border-[rgba(255,255,255,0.03)] pb-3 last:border-b-0 last:pb-0">
+                        <span className="text-xs md:text-sm text-[var(--text-secondary)]">Email Address</span>
+                        <strong className="text-xs md:text-sm font-bold text-white">{profile?.email}</strong>
+                      </div>
+
+                      <div className="flex justify-between items-center border-b border-[rgba(255,255,255,0.03)] pb-3 last:border-b-0 last:pb-0">
+                        <span className="text-xs md:text-sm text-[var(--text-secondary)]">Phone Number</span>
+                        <strong className="text-xs md:text-sm font-bold text-white">{profile?.phoneNumber || '-'}</strong>
+                      </div>
+
+                      <div className="flex justify-between items-center border-b border-[rgba(255,255,255,0.03)] pb-3 last:border-b-0 last:pb-0">
+                        <span className="text-xs md:text-sm text-[var(--text-secondary)]">Calculated Age</span>
+                        <strong className="text-xs md:text-sm font-bold text-white">{profile?.dateOfBirth ? `${calculateAge(profile.dateOfBirth)} years old` : '-'}</strong>
+                      </div>
+
+                      <div className="flex justify-between items-center border-b border-[rgba(255,255,255,0.03)] pb-3 last:border-b-0 last:pb-0">
+                        <span className="text-xs md:text-sm text-[var(--text-secondary)]">Height / Weight</span>
+                        <strong className="text-xs md:text-sm font-bold text-white">{profile?.height} cm / {profile?.weight} kg</strong>
+                      </div>
+
+                      <div className="flex justify-between items-center border-b border-[rgba(255,255,255,0.03)] pb-3 last:border-b-0 last:pb-0">
+                        <span className="text-xs md:text-sm text-[var(--text-secondary)]">Body Mass Index (BMI)</span>
+                        {calculateBmi() ? (
+                          <strong className="text-xs md:text-sm font-bold text-[var(--accent)]">
+                            {calculateBmi()} ({getBmiCategory(parseFloat(calculateBmi() || '0'))})
+                          </strong>
+                        ) : <strong className="text-xs md:text-sm font-bold text-white">-</strong>}
+                      </div>
+
+                      <div className="flex justify-between items-center pb-1">
+                        <span className="text-xs md:text-sm text-[var(--text-secondary)]">Membership Onboarded</span>
+                        <strong className="text-xs md:text-sm font-bold text-white">{profile ? new Date(profile.joinedDate).toLocaleDateString() : '-'}</strong>
+                      </div>
+                    </div>
                   </div>
 
-                  <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '1px solid rgba(255,255,255,0.03)', paddingBottom: '0.75rem' }}>
-                    <span style={{ color: 'var(--text-secondary)', fontSize: '0.9rem' }}>Phone Number</span>
-                    <strong style={{ fontSize: '0.95rem' }}>{profile?.phoneNumber || '-'}</strong>
-                  </div>
-
-                  <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '1px solid rgba(255,255,255,0.03)', paddingBottom: '0.75rem' }}>
-                    <span style={{ color: 'var(--text-secondary)', fontSize: '0.9rem' }}>Calculated Age</span>
-                    <strong style={{ fontSize: '0.95rem' }}>{profile?.dateOfBirth ? `${calculateAge(profile.dateOfBirth)} years old` : '-'}</strong>
-                  </div>
-
-                  <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '1px solid rgba(255,255,255,0.03)', paddingBottom: '0.75rem' }}>
-                    <span style={{ color: 'var(--text-secondary)', fontSize: '0.9rem' }}>Height / Weight</span>
-                    <strong style={{ fontSize: '0.95rem' }}>{profile?.height} cm / {profile?.weight} kg</strong>
-                  </div>
-
-                  <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '1px solid rgba(255,255,255,0.03)', paddingBottom: '0.75rem' }}>
-                    <span style={{ color: 'var(--text-secondary)', fontSize: '0.9rem' }}>Body Mass Index (BMI)</span>
-                    {calculateBmi() ? (
-                      <strong style={{ fontSize: '0.95rem', color: 'var(--accent)' }}>
-                        {calculateBmi()} ({getBmiCategory(parseFloat(calculateBmi() || '0'))})
-                      </strong>
-                    ) : <strong>-</strong>}
-                  </div>
-
-                  <div style={{ display: 'flex', justifyContent: 'space-between', paddingBottom: '0.75rem' }}>
-                    <span style={{ color: 'var(--text-secondary)', fontSize: '0.9rem' }}>Membership Onboarded</span>
-                    <strong style={{ fontSize: '0.95rem' }}>{profile ? new Date(profile.joinedDate).toLocaleDateString() : '-'}</strong>
+                  {/* Gym Social - Coming Soon */}
+                  <div className="bg-[#121212]/70 backdrop-blur-md border border-[rgba(255,255,255,0.08)] hover:border-[rgba(235,245,91,0.15)] rounded-xl p-6 md:p-8 transition-all duration-300 flex flex-col gap-6">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <Building2 size={18} style={{ color: 'var(--accent)' }} />
+                      <span className="font-bold text-sm text-white">Gym Social Profile</span>
+                      <span className="text-[9px] bg-[var(--accent-muted)] border border-[var(--accent-border)] text-[var(--accent)] px-2 py-0.5 rounded-full font-bold">Coming Soon</span>
+                    </div>
+                    <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
+                      Follow gym members, post updates, and interact with your gym community — like an Instagram for your gym!
+                    </p>
                   </div>
                 </div>
-              </div>
-
-              {/* Change Password Card */}
-              <div className="card-glass" style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem', padding: '2rem' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
-                  <Lock size={20} style={{ color: 'var(--accent)' }} />
-                  <h3 style={{ fontSize: '1.1rem', fontWeight: 700 }}>Change Password</h3>
-                </div>
-
-                {passwordMsg && (
-                  <div style={{ background: 'rgba(48, 209, 88, 0.1)', border: '1px solid rgba(48, 209, 88, 0.2)', padding: '0.75rem 1rem', borderRadius: '8px', color: 'var(--success)', fontSize: '0.85rem' }}>
-                    {passwordMsg}
-                  </div>
-                )}
-                {passwordError && (
-                  <div style={{ background: 'rgba(255, 69, 58, 0.1)', border: '1px solid rgba(255, 69, 58, 0.2)', padding: '0.75rem 1rem', borderRadius: '8px', color: 'var(--error)', fontSize: '0.85rem' }}>
-                    {passwordError}
-                  </div>
-                )}
-
-                <form onSubmit={handleChangePassword} style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
-                    <label style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>Current Password</label>
-                    <input type="password" required className="input-premium" value={currentPassword} onChange={e => setCurrentPassword(e.target.value)} placeholder="Enter current password" />
-                  </div>
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
-                    <label style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>New Password</label>
-                    <input type="password" required className="input-premium" value={newPassword} onChange={e => setNewPassword(e.target.value)} placeholder="Enter new password" />
-                  </div>
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
-                    <label style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>Confirm New Password</label>
-                    <input type="password" required className="input-premium" value={confirmPassword} onChange={e => setConfirmPassword(e.target.value)} placeholder="Confirm new password" />
-                  </div>
-                  <button type="submit" className="btn-primary" disabled={isChangingPassword} style={{ marginTop: '0.5rem' }}>
-                    {isChangingPassword ? 'Changing...' : 'Change Password'}
-                  </button>
-                </form>
-
-                {/* Gym Social - Coming Soon */}
-                <div style={{ marginTop: '1rem', borderTop: '1px solid var(--border-color)', paddingTop: '1.5rem', display: 'flex', flexDirection: 'column', gap: '0.75rem', opacity: 0.5 }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                    <Building2 size={18} style={{ color: 'var(--accent)' }} />
-                    <span style={{ fontWeight: 700, fontSize: '0.95rem' }}>Gym Social Profile</span>
-                    <span style={{ fontSize: '0.7rem', background: 'var(--accent-muted)', color: 'var(--accent)', padding: '0.15rem 0.5rem', borderRadius: '12px', fontWeight: 600 }}>Coming Soon</span>
-                  </div>
-                  <p style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
-                    Follow gym members, post updates, and interact with your gym community — like an Instagram for your gym!
-                  </p>
-                </div>
-              </div>
-            </motion.div>
-          )}
-        </AnimatePresence>
+              )}
+            </div>
+          </section>
+        </div>
       </main>
+
+      {/* Account Settings Modal */}
+      {showSettingsModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+          <div 
+            onClick={() => setShowSettingsModal(false)}
+            className="absolute inset-0 bg-black/70 backdrop-blur-md transition-opacity duration-300"
+          />
+          <div className="relative bg-[#121212]/95 border border-[var(--accent-border)] shadow-[0_12px_40px_rgba(0,0,0,0.8)] rounded-xl p-6 md:p-8 flex flex-col gap-6 w-full max-w-[480px] z-10 transition-all duration-300">
+            <div className="flex justify-between items-center pb-3 border-b border-[rgba(255,255,255,0.08)]">
+              <div className="flex items-center gap-2 text-white">
+                <Settings size={20} className="text-[var(--accent)]" />
+                <h3 className="text-lg font-bold">Account Settings</h3>
+              </div>
+              <X 
+                size={18} 
+                onClick={() => setShowSettingsModal(false)} 
+                className="cursor-pointer text-[var(--text-secondary)] hover:text-white transition-colors duration-300" 
+              />
+            </div>
+            
+            <div className="flex flex-col gap-5">
+              <div className="flex items-center gap-2 text-white pb-1 border-b border-[rgba(255,255,255,0.03)]">
+                <Lock size={16} className="text-[var(--accent)]" />
+                <h4 className="font-bold text-sm">Change Security Password</h4>
+              </div>
+
+              <form onSubmit={handleChangePassword} className="flex flex-col gap-4">
+                <div className="flex flex-col gap-1.5">
+                  <label className="text-xs text-[var(--text-secondary)] font-semibold">Current Password</label>
+                  <div className="relative w-full">
+                    <input 
+                      type={showCurrentPassword ? "text" : "password"} 
+                      required 
+                      className="input-premium pr-10" 
+                      value={currentPassword} 
+                      onChange={e => setCurrentPassword(e.target.value)} 
+                      placeholder="Enter current password" 
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowCurrentPassword(!showCurrentPassword)}
+                      className="absolute right-3 top-1/2 -translate-y-1/2 bg-transparent border-none text-[var(--text-secondary)] hover:text-white transition-colors duration-200 cursor-pointer"
+                    >
+                      {showCurrentPassword ? <EyeOff size={18} /> : <Eye size={18} />}
+                    </button>
+                  </div>
+                </div>
+                
+                <div className="flex flex-col gap-1.5">
+                  <label className="text-xs text-[var(--text-secondary)] font-semibold">New Password</label>
+                  <div className="relative w-full">
+                    <input 
+                      type={showNewPassword ? "text" : "password"} 
+                      required 
+                      className="input-premium pr-10" 
+                      value={newPassword} 
+                      onChange={e => setNewPassword(e.target.value)} 
+                      placeholder="Enter new password" 
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowNewPassword(!showNewPassword)}
+                      className="absolute right-3 top-1/2 -translate-y-1/2 bg-transparent border-none text-[var(--text-secondary)] hover:text-white transition-colors duration-200 cursor-pointer"
+                    >
+                      {showNewPassword ? <EyeOff size={18} /> : <Eye size={18} />}
+                    </button>
+                  </div>
+                </div>
+
+                <div className="flex flex-col gap-1.5">
+                  <label className="text-xs text-[var(--text-secondary)] font-semibold">Confirm New Password</label>
+                  <div className="relative w-full">
+                    <input 
+                      type={showConfirmPassword ? "text" : "password"} 
+                      required 
+                      className="input-premium pr-10" 
+                      value={confirmPassword} 
+                      onChange={e => setConfirmPassword(e.target.value)} 
+                      placeholder="Confirm new password" 
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowConfirmPassword(!showConfirmPassword)}
+                      className="absolute right-3 top-1/2 -translate-y-1/2 bg-transparent border-none text-[var(--text-secondary)] hover:text-white transition-colors duration-200 cursor-pointer"
+                    >
+                      {showConfirmPassword ? <EyeOff size={18} /> : <Eye size={18} />}
+                    </button>
+                  </div>
+                </div>
+
+                <button type="submit" className="btn-primary mt-3 py-3 font-bold w-full" disabled={isChangingPassword}>
+                  {isChangingPassword ? 'Updating Password...' : 'Change Password'}
+                </button>
+              </form>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Toast Notifications */}
+      <div className="fixed top-4 right-4 z-50 flex flex-col gap-3 max-w-sm w-full pointer-events-none px-4 md:px-0">
+        {toasts.map(toast => (
+          <div 
+            key={toast.id}
+            className={`pointer-events-auto p-4 rounded-xl shadow-lg border flex items-center justify-between gap-3 transition-all duration-300 transform translate-y-0 opacity-100 ${
+              toast.type === 'success' 
+                ? 'bg-[#121212]/95 border-[var(--success)]/20 text-[var(--success)]' 
+                : toast.type === 'error' 
+                  ? 'bg-[#121212]/95 border-[var(--error)]/20 text-[var(--error)]' 
+                  : 'bg-[#121212]/95 border-[var(--accent-border)] text-[var(--accent)]'
+            }`}
+          >
+            <div className="flex items-center gap-2.5">
+              {toast.type === 'success' && <CheckCircle2 size={18} />}
+              {toast.type === 'error' && <AlertCircle size={18} />}
+              {toast.type === 'info' && <Info size={18} />}
+              <span className="text-sm font-semibold text-white">{toast.message}</span>
+            </div>
+            <button 
+              onClick={() => setToasts(prev => prev.filter(t => t.id !== toast.id))}
+              className="bg-transparent border-none text-[var(--text-secondary)] hover:text-white cursor-pointer flex items-center"
+            >
+              <X size={14} />
+            </button>
+          </div>
+        ))}
+      </div>
     </div>
   );
 }

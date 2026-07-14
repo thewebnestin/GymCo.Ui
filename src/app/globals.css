@@ -24,12 +24,6 @@
   --transition: all 0.3s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
-/* Global Reset & Base Styles */
-* {
-  box-sizing: border-box;
-  margin: 0;
-  padding: 0;
-}
 
 html, body {
   background-color: var(--bg-primary);
@@ -80,7 +74,7 @@ h1, h2, h3, h4, h5, h6 {
 }
 
 /* Custom Interactive UI Components */
-.btn-primary {
+@utility btn-primary {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -93,22 +87,22 @@ h1, h2, h3, h4, h5, h6 {
   border: none;
   cursor: pointer;
   transition: var(--transition);
+  
+  &:hover {
+    background-color: var(--accent-hover);
+    transform: translateY(-2px);
+    box-shadow: 0 8px 24px rgba(235, 245, 91, 0.2);
+  }
+  
+  &:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+    transform: none;
+    box-shadow: none;
+  }
 }
 
-.btn-primary:hover {
-  background-color: var(--accent-hover);
-  transform: translateY(-2px);
-  box-shadow: 0 8px 24px rgba(235, 245, 91, 0.2);
-}
-
-.btn-primary:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-  transform: none;
-  box-shadow: none;
-}
-
-.btn-secondary {
+@utility btn-secondary {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -121,32 +115,32 @@ h1, h2, h3, h4, h5, h6 {
   border: 1px solid var(--border-color);
   cursor: pointer;
   transition: var(--transition);
-}
-
-.btn-secondary:hover {
-  background-color: rgba(255, 255, 255, 0.04);
-  border-color: rgba(255, 255, 255, 0.2);
-  transform: translateY(-2px);
+  
+  &:hover {
+    background-color: rgba(255, 255, 255, 0.04);
+    border-color: rgba(255, 255, 255, 0.2);
+    transform: translateY(-2px);
+  }
 }
 
 /* Card Styling */
-.card-glass {
+@utility card-glass {
   background: rgba(18, 18, 18, 0.7);
   backdrop-filter: blur(12px);
   border: 1px solid var(--border-color);
   border-radius: var(--border-radius);
   padding: 1.5rem;
   transition: var(--transition);
-}
-
-.card-glass:hover {
-  border-color: var(--accent-border);
-  background: rgba(18, 18, 18, 0.85);
-  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.5);
+  
+  &:hover {
+    border-color: var(--accent-border);
+    background: rgba(18, 18, 18, 0.85);
+    box-shadow: 0 12px 40px rgba(0, 0, 0, 0.5);
+  }
 }
 
 /* Premium Inputs */
-.input-premium {
+@utility input-premium {
   width: 100%;
   background-color: rgba(255, 255, 255, 0.02);
   border: 1px solid var(--border-color);
@@ -156,23 +150,23 @@ h1, h2, h3, h4, h5, h6 {
   font-family: inherit;
   font-size: 0.95rem;
   transition: var(--transition);
-}
-
-.input-premium:focus {
-  outline: none;
-  border-color: var(--accent);
-  background-color: rgba(255, 255, 255, 0.04);
-  box-shadow: 0 0 0 1px var(--accent);
+  
+  &:focus {
+    outline: none;
+    border-color: var(--accent);
+    background-color: rgba(255, 255, 255, 0.04);
+    box-shadow: 0 0 0 1px var(--accent);
+  }
 }
 
 /* Layout Utilities */
-.section-container {
+@utility section-container {
   max-width: 1200px;
   margin: 0 auto;
   padding: 6rem 1.5rem;
 }
 
-.badge-active {
+@utility badge-active {
   background-color: rgba(48, 209, 88, 0.1);
   color: var(--success);
   font-size: 0.75rem;
@@ -182,7 +176,7 @@ h1, h2, h3, h4, h5, h6 {
   border: 1px solid rgba(48, 209, 88, 0.2);
 }
 
-.badge-inactive {
+@utility badge-inactive {
   background-color: rgba(255, 69, 58, 0.1);
   color: var(--error);
   font-size: 0.75rem;
@@ -214,31 +208,6 @@ html.lenis {
 }
 
 /* Responsive Grid & Layout Utilities */
-.member-dashboard-layout {
-  display: grid;
-  grid-template-columns: minmax(260px, 320px) 1fr;
-  gap: 1.75rem;
-  align-items: flex-start;
-}
-
-.member-sidebar {
-  min-width: 0;
-}
-
-.dashboard-grid {
-  display: grid;
-  grid-template-columns: 1.3fr 1fr;
-  gap: 2rem;
-  align-items: stretch;
-}
-
-.dashboard-split-grid {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 2.5rem;
-  align-items: start;
-}
-
 .desktop-nav {
   display: flex;
   align-items: center;
@@ -251,13 +220,6 @@ html.lenis {
 
 /* Mobile Media Queries */
 @media (max-width: 768px) {
-  .dashboard-grid {
-    grid-template-columns: 1fr !important;
-  }
-  
-  .dashboard-split-grid {
-    grid-template-columns: 1fr !important;
-  }
 
   .section-container {
     padding: 3.5rem 1rem !important;
